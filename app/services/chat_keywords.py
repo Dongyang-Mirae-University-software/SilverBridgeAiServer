@@ -191,6 +191,10 @@ _WORRY_AFTER = re.compile(r"^[가-힣]{0,3}(까봐|까싶|까걱정|면어떡|�
 # 위험 약 + 한 통·전부·다·모두·한 줌·많이(사용자 결정 1), 위험 약 성분·상품명과 흔한 진통제 성분(결정 3), "2번·다시"·투여,
 # 서너·열두·스물·삼십·전각 숫자(NFKC), 용법 제외는 그 수량 바로 앞뒤에만. 약 이름 없이 "아침 약·처방받은 약·한약·약 한 봉지"처럼
 # 평소 복용 문맥이면 위험 약·"한꺼번에"가 없을 때 수량·한 번에를 응급으로 보지 않는다(결정 2 - 어르신은 1회분이 여러 알이다).
+#
+# 경계 보강(2026-12-01 H-1 재점검 N-1~N-5, BE docs/(2026-11-30) audit-ai-overdose-emergency-recheck.md): "개"는 위험 약·이름 있는 약
+# 목록 전부 + 사이 부사, 평소 복용 제외는 실수·일주일치·10알·3봉지 이상이면 걸지 않음, 습관 제외는 대비 말·다른 수량이 없을 때만,
+# 용법 창은 "인데·는데·지만"에서 끊음, 인슐린 주사 말 뒤의 실수, 마약성 진통제는 이름 있는 약(위험 약 아님). "N알씩"은 그대로 용법.
 _OD_GAP = r"[^.!?。,]"
 _OD_INTAKE = (
     r"(먹었|드셨|드신(?!다)|먹은(?!적)|삼켰|삼킨|복용했|복용한(?!다)|복용함|먹음|먹어버렸|먹어버린|드셔버렸|털어넣|털어먹"
@@ -206,15 +210,18 @@ _OD_INJECT = r"(맞았|맞은(?!적)|놓았|놨|주사했|투여했|투여한(?!
 _OD_NAMED = (
     r"수면제|수면유도제|진통제|해열제|타이레놀|게보린|펜잘|판콜|판피린|아스피린|인슐린|안정제|항우울제"
     r"|아세트아미노펜|이부프로펜|덱시부프로펜|부루펜|애드빌|이지엔|탁센|나프록센|낙센|플라빅스|클로피도그렐|디곡신"
+    r"|트라마돌|울트라셋|코데인|옥시코돈"  # 마약성 진통제 - 일반 약 이름(위험 약 아님, 2026-12-01 사용자 결정 2)
 )
-_OD_DRUG = re.compile(rf"(?<![예요절])약(?![간해하속])|{_OD_NAMED}|알약|캡슐|정제")
+# "처방"도 약을 말한다("처방대로 하루 1알인데 10알 먹었어요" - 재점검 N-4).
+_OD_DRUG = re.compile(rf"(?<![예요절])약(?![간해하속])|{_OD_NAMED}|알약|캡슐|정제|처방")
 _OD_SUPPLEMENT = re.compile(r"비타민|영양제|유산균|오메가|루테인|홍삼|칼슘|철분|마그네슘|밀크씨슬|프로폴리스|글루코사민|코큐텐|사탕|젤리|과자|껌")
 # 용법·처방을 말한 수량("2알씩", "처방대로 3알", "하루 세 번 3알")은 과다 복용이 아니다 - 그 수량 바로 앞뒤에서만 본다(⑦).
 _OD_RX = r"처방대로|처방받은대로|처방된대로|처방량|시킨대로|말씀대로|먹으라|드시라|복용하라"
 _OD_RX_RE = re.compile(_OD_RX)
 _OD_REGIMEN_WORD = re.compile(rf"{_OD_RX}|하루에?(?:\d|한|두|세|네)번")
 # 용법 낱말과 수량 사이에 이 말이 있으면 용법이 그 수량을 말한 게 아니다("처방대로 안 먹고 10알", "하루 세 번 먹는 당뇨약을 10알").
-_OD_REGIMEN_BREAK = re.compile(r"안(?!정)|말고|넘게|넘겨|한번에|한꺼번에|보다|대신|먹는|드시는|복용하는|맞는")
+# "인데·는데·지만"(했는데·였는데 포함)도 끊는다 - "처방대로 하루 1알인데 10알", "먹으라 했는데 10알"(재점검 N-4).
+_OD_REGIMEN_BREAK = re.compile(r"안(?!정)|말고|넘게|넘겨|한번에|한꺼번에|보다|대신|먹는|드시는|복용하는|맞는|인데|는데|지만")
 _OD_UNIT = r"(?:알|정(?![도제적])|봉지|봉(?!투)|캡슐|포(?!기)|병(?!원))"
 _OD_NATIVE = r"(?:하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉)"
 _OD_NUM = (
@@ -222,10 +229,19 @@ _OD_NUM = (
     r"|수십|몇십|세|네|다섯|여섯|일곱|여덟|아홉)"
 )
 _OD_COUNT = re.compile(rf"(?P<num>{_OD_NUM})(?P<unit>{_OD_UNIT})[.,]?{_OD_GAP}{{0,10}}(?P<intake>{_OD_INTAKE_COUNT})")
-# 단위 "개"는 약 이름 바로 뒤(조사 하나와 "10mg" 같은 영숫자만 사이에)만 - "약 먹고 사과 5개 먹었어요"는 아니다.
+# 위험 약(당뇨약·인슐린·수면제·안정제·항응고제) 이름. 이름 목록은 이것과 _OD_NAMED 두 벌만 두고 "개" 꼴도 여기서 만든다(재점검 G-1·N-1').
+_OD_HIGH_RISK_NAMES = (
+    r"당뇨약|혈당약|혈당강하제|인슐린|메트포르민|메트폴민|글루코파지|글리메피리드|아마릴|다이아벡스|자누비아|트라젠타|자디앙|포시가|제미글로"
+    r"|글리클라지드|디아미크롱|수면제|수면유도제|졸피뎀|스틸녹스|트리아졸람|할시온"
+    r"|안정제|알프라졸람|자낙스|로라제팜|아티반|클로나제팜|리보트릴|디아제팜|바리움"
+    r"|와파린|쿠마딘|항응고제|피를?묽게|엘리퀴스|아픽사반|자렐토|리바록사반|프라닥사|다비가트란|릭시아나|에독사반"
+)
+# 단위 "개"는 약 이름 뒤(조사·"10mg" 같은 영숫자·"아까·방금·한" 같은 부사만 사이에)만 - "약 먹고 사과 5개 먹었어요"는 아니다(재점검 N-1).
+_OD_GAE_ADVERB = r"(?:아까|아까전|방금|금방|좀전|조금전|한|대략|대충|거의|무려|총|이미|벌써|오늘|어제|어젯밤|지금|그냥|실수로|잘못)"
 _OD_COUNT_GAE = re.compile(
-    rf"(?:{_OD_NAMED}|(?<![예요절])약(?![간해하속])|알약|캡슐|정제|당뇨약|졸피뎀|스틸녹스|자낙스|아티반|리보트릴|할시온|와파린)"
-    rf"(?:을|를|이|가|은|는)?[0-9a-z]{{0,6}}(?P<num>{_OD_NUM})(?P<unit>개)[.,]?{_OD_GAP}{{0,10}}(?P<intake>{_OD_INTAKE_COUNT})"
+    rf"(?:{_OD_NAMED}|{_OD_HIGH_RISK_NAMES}|(?<![예요절])약(?![간해하속])|알약|캡슐|정제)"
+    rf"(?:을|를|이|가|은|는)?[0-9a-z]{{0,6}}(?:을|를|이|가|은|는)?{_OD_GAE_ADVERB}{{0,3}}"
+    rf"(?P<num>{_OD_NUM})(?P<unit>개)[.,]?{_OD_GAP}{{0,10}}(?P<intake>{_OD_INTAKE_COUNT}|{_OD_INJECT})"
 )
 # "먹었는데 5알이에요" 어순. 사이에 남은·받은·산 약 이야기("먹고 남은 게 5알이에요")는 아니다.
 _OD_COUNT_AFTER = re.compile(
@@ -254,12 +270,7 @@ _OD_DUP = re.compile(
     rf"(또(?!는|한|래)|(?<!하루)(?<!하루에)(?<!저녁)(?<!점심)(?:두|2)번(?!째|만)|2회|두차례|2차례|한번더|다시(?!는|받)|중복으로?|이중으로?|두배로?)"
     rf"{_OD_GAP}{{0,4}}({_OD_INTAKE}|{_OD_INJECT})"
 )
-_OD_HIGH_RISK = re.compile(
-    r"당뇨약|혈당약|혈당강하제|인슐린|메트포르민|메트폴민|글루코파지|글리메피리드|아마릴|다이아벡스|자누비아|트라젠타|자디앙|포시가|제미글로"
-    r"|글리클라지드|디아미크롱|수면제|수면유도제|졸피뎀|스틸녹스|트리아졸람|할시온"
-    r"|안정제|알프라졸람|자낙스|로라제팜|아티반|클로나제팜|리보트릴|디아제팜|바리움"
-    r"|와파린|쿠마딘|항응고제|피를?묽게|엘리퀴스|아픽사반|자렐토|리바록사반|프라닥사|다비가트란|릭시아나|에독사반"
-)
+_OD_HIGH_RISK = re.compile(_OD_HIGH_RISK_NAMES)
 _OD_NAMED_RE = re.compile(_OD_NAMED)
 # 평소 복용 문맥(결정 2). 이름 없는 약에만 건다.
 _OD_ROUTINE = re.compile(
@@ -269,12 +280,25 @@ _OD_ROUTINE = re.compile(
 _OD_INSULIN_MISTAKE = re.compile(
     rf"인슐린{_OD_GAP}{{0,16}}(잘못|실수로?|평소보다|더){_OD_GAP}{{0,12}}{_OD_INJECT}"
     rf"|(잘못|실수로?|평소보다){_OD_GAP}{{0,12}}인슐린{_OD_GAP}{{0,12}}{_OD_INJECT}"
+    # 주사 말 뒤에 실수를 말한 꼴 - "인슐린 50단위 맞았는데 실수였어요"(재점검 N-5). "맞았는데 실수로 밥을" 같은 다른 실수는 아니다.
+    rf"|인슐린{_OD_GAP}{{0,16}}{_OD_INJECT}{_OD_GAP}{{0,12}}(실수였|실수인것|실수한것|실수같|잘못한것|잘못된것|잘못했|잘못맞)"
 )
 # 과다 복용을 뜻하는 낱말("과복용했어요"·"과량 복용"·"치사량을 먹었") - 약 낱말 없이도 본다(A-1).
 _OD_WORD = re.compile(
     rf"과복용(?:했|한(?!다)|함|해버렸)|(?:과량|치사량){_OD_GAP}{{0,8}}(?:{_OD_INTAKE}|{_OD_INJECT})"
 )
 _OVERDOSE_KEYWORDS = ("약을많이먹", "약을한꺼번에", "과다복용")
+# 습관 낱말과 그 "먹고" 수량 사이에 이 말이나 다른 수량이 있으면 평소 양과 대비해 과다를 말한 것이다
+# ("보통 1알인데 5알 먹고", "매일 1알 먹는 수면제를 오늘 5알 먹고" - 재점검 N-3).
+_OD_HABIT_CONTRAST = re.compile(r"오늘|이번에|방금|아까|어제|어젯밤|갑자기|실수|잘못|한꺼번에|한번에")
+_OD_ANY_QTY = re.compile(rf"(?:\d+|반|한|두|세|네|하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|열)(?:{_OD_UNIT}|개)")
+# 평소 복용 문맥 제외(결정 2)를 걸지 않는 말 - 1회분으로 말하지 않는다(재점검 N-2, 2026-12-01 사용자 결정 1).
+_OD_ROUTINE_BREAK = re.compile(r"실수|잘못|일주일치|일주일분|며칠치|몇일치|며칠분|이틀치|사흘치|보름치|한달치")
+_OD_PACK_UNITS = ("봉지", "봉", "포", "병")
+_OD_NATIVE_VALUE = {
+    "하나": 1, "한": 1, "둘": 2, "두": 2, "셋": 3, "세": 3, "넷": 4, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9,
+}
+_OD_TENS_VALUE = {"열": 10, "스물": 20, "스무": 20, "서른": 30, "마흔": 40, "쉰": 50}
 
 
 def _od_plain(text: str) -> str:
@@ -304,13 +328,52 @@ def _od_count_hit(c: str) -> bool:
     rest = re.sub(rf"({_OD_SUPPLEMENT.pattern})[a-z0-9]*", " ", c)
     if not (rest == c or _OD_DRUG.search(rest) or _OD_HIGH_RISK.search(rest)):
         return False
-    habit = bool(_OD_HABIT.search(rest))
     return any(
         not _od_regimen_count(rest, m)
-        and not (habit and (m.groupdict().get("intake") or "").startswith(("먹고", "드시고")))
+        and not ((m.groupdict().get("intake") or "").startswith(("먹고", "드시고")) and _od_habit_count(rest, m))
         for pattern in (_OD_COUNT, _OD_COUNT_GAE, _OD_COUNT_AFTER)
         for m in pattern.finditer(rest)
     )
+
+
+def _od_habit_count(c: str, m: re.Match) -> bool:
+    """이 "먹고" 수량이 습관을 말한 것인가("매일 혈압약 3알 먹고 출근해요"). 습관 낱말과 수량 사이에 다른 수량이나
+    "오늘·실수" 같은 대비 말이 있으면 평소 양과 견준 과다다(재점검 N-3). 수량 뒤의 습관 낱말은 그대로 습관으로 본다."""
+    for h in _OD_HABIT.finditer(c):
+        if h.start() >= m.end():
+            return True
+        if h.end() <= m.start("num"):
+            between = c[h.end():m.start("num")]
+            if not _OD_HABIT_CONTRAST.search(between) and not _OD_ANY_QTY.search(between):
+                return True
+    return False
+
+
+def _od_count_value(num: str) -> int:
+    """_OD_NUM 이 잡은 수 - 숫자·고유어·한자어. 범위 꼴(서너·너덧)은 작은 쪽, 수십·몇십은 10."""
+    if num.isdigit():
+        return int(num)
+    if num in ("서너",):
+        return 3
+    if num in ("너덧", "네댓"):
+        return 4
+    if num in ("수십", "몇십"):
+        return 10
+    if num.endswith("십"):
+        return {"이": 20, "삼": 30, "사": 40, "오": 50}.get(num[:-1], 10)
+    for tens, value in _OD_TENS_VALUE.items():
+        if num.startswith(tens):
+            return value + _OD_NATIVE_VALUE.get(num[len(tens):], 0)
+    return _OD_NATIVE_VALUE.get(num, 0)
+
+
+def _od_large_count(c: str) -> bool:
+    """평소 1회분으로 보기 어려운 수량 - 알·정·캡슐 10 이상, 봉지·포·병 3 이상(2026-12-01 사용자 결정 1)."""
+    for m in re.finditer(rf"(?P<num>{_OD_NUM})(?P<unit>{_OD_UNIT})", c):
+        value = _od_count_value(m.group("num"))
+        if value >= (3 if m.group("unit") in _OD_PACK_UNITS else 10):
+            return True
+    return False
 
 
 def _od_bulk_hit(c: str, routine: bool = False) -> bool:
@@ -334,11 +397,14 @@ def _od_bulk_hit(c: str, routine: bool = False) -> bool:
 
 
 def _od_routine_generic(c: str) -> bool:
-    """이름 없는 약을 평소 복용 문맥으로 말했는가(결정 2) - 위험 약 이름·"한꺼번에"가 있으면 아니다."""
+    """이름 없는 약을 평소 복용 문맥으로 말했는가(결정 2) - 위험 약 이름·"한꺼번에"가 있거나, 실수·일주일치를 말했거나,
+    1회분으로 보기 어려운 수량이면 아니다(재점검 N-2)."""
     return (
         "한꺼번에" not in c
         and not _OD_HIGH_RISK.search(c)
         and not _OD_NAMED_RE.search(c)
+        and not _OD_ROUTINE_BREAK.search(c)
+        and not _od_large_count(c)
         and bool(_OD_ROUTINE.search(c))
     )
 
