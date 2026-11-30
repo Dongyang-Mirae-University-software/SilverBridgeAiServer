@@ -9,7 +9,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Mapped, mapped_column, sessionmaker
 
 from app.core.config import get_settings
-from app.database.companion_base import CompanionBase, create_review_engine
+from app.database.companion_base import CompanionBase, WriteFailureCounter, create_review_engine
 
 # 검수 목록 (명세 9-1 5·6번). AI가 만든 문장과 질문만 담는다. 어르신 대답 원문은 저장하지 않는다 (명세 9-4).
 STATUSES = ("pending", "approved", "rejected")
@@ -37,6 +37,7 @@ class ReviewStore:
         self._engine: Engine | None = None
         self._session_factory: sessionmaker | None = None
         self._lock = threading.Lock()
+        self.failures = WriteFailureCounter("review")  # add 실패는 부르는 쪽(라우터)이 잡고 여기에 센다
 
     def _sessions(self) -> sessionmaker:
         if self._session_factory is None:

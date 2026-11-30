@@ -10,7 +10,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Mapped, mapped_column, sessionmaker
 
 from app.core.config import get_settings
-from app.database.companion_base import CompanionBase, create_review_engine
+from app.database.companion_base import CompanionBase, WriteFailureCounter, create_review_engine
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,7 @@ class RewriteCountStore:
         self._engine: Engine | None = None
         self._session_factory: sessionmaker | None = None
         self._lock = threading.Lock()
+        self.failures = WriteFailureCounter("rewrite-counts")
 
     def _sessions(self) -> sessionmaker:
         if self._session_factory is None:
@@ -69,6 +70,7 @@ class RewriteCountStore:
         """한 턴의 결과들을 한 트랜잭션으로 1씩 올린다. 실패해도 예외를 내지 않는다 - 대답은 그대로 나가야 한다."""
         if not outcomes:
             return
+        failures = self.failures
         d = (day or today_kst()).isoformat()
         try:
             with self._sessions()() as s, s.begin():
@@ -78,6 +80,9 @@ class RewriteCountStore:
                     s.execute(_UPSERT, {"day": d, "kind": kind, "outcome": outcome})
         except Exception as e:  # DB 잠김·디스크 등 - 로그에는 클래스명만 (원문 없음)
             logger.warning("[COMPANION-REWRITE-COUNT] record failed: %s", type(e).__name__)
+            failures.failed()
+            return
+        failures.succeeded()
 
     def purge_expired(self, today: date | None = None) -> int:
         # 오늘 포함 90일(오늘-89 ~ 오늘)을 남긴다 - 조회 범위 상한과 같다

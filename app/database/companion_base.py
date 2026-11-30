@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import logging
+import threading
+
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase
@@ -29,6 +32,29 @@ def create_review_engine(url: str) -> Engine:
             cur.execute("PRAGMA synchronous=NORMAL")
             cur.close()
     return engine
+
+
+class WriteFailureCounter:
+    """검수 DB 쓰기 실패 횟수 (11/27 #365 점검 X-1). 실패해도 대답은 나가므로 로그만으로는 계속되는 장애가 드러나지 않는다 -
+    기동 이후 실패 수를 상태 API(/companion/status)에 싣고, 연속 실패가 10·100·1000…번째가 되면 ERROR 한 줄을 남긴다."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.total = 0
+        self.consecutive = 0
+        self._lock = threading.Lock()
+
+    def failed(self) -> None:
+        with self._lock:
+            self.total += 1
+            self.consecutive += 1
+            n = self.consecutive
+        if n >= 10 and str(n).rstrip("0") == "1":  # 10, 100, 1000 ...
+            logging.getLogger(__name__).error("[COMPANION-DB-WRITE] %s failing: consecutive=%d", self.name, n)
+
+    def succeeded(self) -> None:
+        with self._lock:
+            self.consecutive = 0
 
 
 def get_companion_log_engine() -> Engine | None:

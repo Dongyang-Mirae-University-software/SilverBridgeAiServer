@@ -294,6 +294,9 @@ def _queue_for_review(d: Dialogue, result: dict) -> None:
         review_store.add(d.dialogueId, d.turnNo + 1, result["reply"]["text"], version, risk=risk, ward_id=d.wardId)
     except Exception as e:  # noqa: BLE001
         logger.warning("[COMPANION-REVIEW] add failed: %s", type(e).__name__)
+        review_store.failures.failed()
+        return
+    review_store.failures.succeeded()
 
 
 @router.get(
@@ -387,7 +390,8 @@ def utterance_audio(
 @router.get(
     "/status",
     summary="말벗 설정 상태 (키 보호 확인용)",
-    description="말벗이 켜졌는지, 설정이 비었는지만 돌려준다. 키 값은 응답에 넣지 않는다.",
+    description="말벗이 켜졌는지, 설정이 비었는지만 돌려준다. 키 값은 응답에 넣지 않는다. "
+                "`reviewWriteFailures`·`countWriteFailures`는 기동 이후 검수 목록·고쳐 쓰기 횟수 쓰기 실패 수(대답은 그대로 나간다 - 0이 아니면 DB·디스크 확인).",
 )
 def companion_status(settings: Settings = Depends(get_settings)) -> dict:
     status = CompanionStatus(
@@ -395,6 +399,8 @@ def companion_status(settings: Settings = Depends(get_settings)) -> dict:
         sessionLimitSec=settings.companion_session_limit_sec,
         maxTurns=settings.companion_max_turns,
         fusionRule=settings.companion_fusion_rule,
+        reviewWriteFailures=review_store.failures.total,
+        countWriteFailures=rewrite_counts.failures.total,
     )
     return success_response("말벗 상태", status.model_dump())
 

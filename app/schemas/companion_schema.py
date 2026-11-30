@@ -13,3 +13,5 @@ class CompanionStatus(BaseModel):
     sessionLimitSec: int
     maxTurns: int
     fusionRule: str
+    reviewWriteFailures: int = 0  # 11/27 #365 점검 X-1 - 기동 이후 검수 목록 쓰기 실패 수
+    countWriteFailures: int = 0  # 고쳐 쓰기 횟수 기록 실패 수
