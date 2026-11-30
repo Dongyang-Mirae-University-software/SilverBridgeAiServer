@@ -119,3 +119,45 @@ def test_sqlite_review_engine_uses_wal(tmp_path):
         assert c.execute(sql("PRAGMA journal_mode")).scalar().lower() == "wal"
         assert c.execute(sql("PRAGMA busy_timeout")).scalar() == 5000
         assert c.execute(sql("PRAGMA synchronous")).scalar() == 1  # NORMAL
+
+
+# 11/27 #365 점검 X-1: 연속 실패 10·100번째에만 ERROR, 성공하면 연속 수가 0으로
+def test_write_failure_counter_logs_error_on_10th(caplog):
+    import logging
+    from app.database.companion_base import WriteFailureCounter
+    c = WriteFailureCounter("t")
+    with caplog.at_level(logging.ERROR):
+        for _ in range(9):
+            c.failed()
+        assert not [r for r in caplog.records if r.levelno == logging.ERROR]
+        c.failed()
+        assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 1
+        c.failed()
+        assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 1
+    c.succeeded()
+    assert c.total == 11 and c.consecutive == 0
+
+
+def test_record_failure_is_counted(counts, monkeypatch):
+    before = counts.failures.total
+
+    def boom():
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(counts, "_sessions", boom)
+    counts.record([("followup", "checked")])
+    assert counts.failures.total == before + 1
+
+
+# 11/27 #365 점검 X-3: sqlite 가 아닌 엔진에는 PRAGMA 를 걸지 않는다
+def test_non_sqlite_engine_gets_no_pragmas(monkeypatch):
+    from app.database import companion_base as cb
+
+    class FakeEngine:
+        class dialect:
+            name = "postgresql"
+    monkeypatch.setattr(cb, "create_engine", lambda *a, **k: FakeEngine())
+
+    def no_listener(*a, **k):
+        raise AssertionError("PRAGMA listener attached to non-sqlite engine")
+    monkeypatch.setattr(cb.event, "listens_for", no_listener)
+    assert isinstance(cb.create_review_engine("postgresql://x/y"), FakeEngine)

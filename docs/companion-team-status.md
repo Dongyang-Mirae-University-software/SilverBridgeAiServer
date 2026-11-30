@@ -265,3 +265,5 @@ LLM 실패는 오류로 나가지 않고 미리 정한 대체 문장을 씁니�
 | 6 | 전체 시험 결과 확인 및 커밋 | AI | 사용자 확인 후 |
 
 - 검수 DB sqlite 설정 (11/27 AI #364 점검 W-1): 검수 목록·고쳐 쓰기 횟수 엔진 모두 연결마다 `journal_mode=WAL`·`busy_timeout=5000`·`synchronous=NORMAL`(`app/database/companion_base.create_review_engine`). 검수 쓰기가 실패해도 턴 응답은 나간다(경고 로그 `[COMPANION-REVIEW] add failed`). PostgreSQL 로 옮기면 이 설정은 적용되지 않고 UPSERT 를 따로 확인할 것(W-4)
+  - 쓰기 실패 수 (11/27 #365 점검 X-1): `/companion/status` 의 `reviewWriteFailures`·`countWriteFailures`(기동 이후). 0이 아니면 디스크·`data/` 권한을 본다. 연속 10·100·1000번째 실패에 `[COMPANION-DB-WRITE] ... failing` ERROR
+  - **백업 주의 (X-2)**: WAL 이라 최근 쓰기가 `companion_review.db-wal` 에 있다. `companion_review.db` 파일만 복사하지 말 것 - sqlite backup API(`sqlite3 ... .backup`)나 `VACUUM INTO`로 받거나, 파일 복사면 `-wal`·`-shm`까지 함께

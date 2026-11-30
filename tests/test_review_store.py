@@ -119,3 +119,16 @@ def test_turn_survives_review_write_failure(client, monkeypatch):
     did = client.post("/companion/dialogues", json={"wardId": "u1", "sessionId": "s1", "slot": "09:00", "question": "잘 주무셨어요?", "questionId": "q-test"}, headers=HDR).json()["data"]["dialogueId"]
     r = client.post(f"/companion/dialogues/{did}/reply", json={"text": "오늘은 손주가 와서 정말 기분이 좋아요"}, headers=HDR)
     assert r.status_code == 200 and r.json()["data"]["reply"]["text"]
+
+
+# 11/27 #365 점검 X-1: 검수 쓰기 실패는 상태 API 에 드러난다
+def test_review_write_failure_shows_in_status(client, monkeypatch):
+    before = client.get("/companion/status", headers=HDR).json()["data"]["reviewWriteFailures"]
+
+    def boom(*a, **k):
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(review_store, "add", boom)
+    did = client.post("/companion/dialogues", json={"wardId": "u1", "sessionId": "s1", "slot": "09:00", "question": "잘 주무셨어요?", "questionId": "q-test"}, headers=HDR).json()["data"]["dialogueId"]
+    assert client.post(f"/companion/dialogues/{did}/reply", json={"text": "오늘은 손주가 와서 정말 기분이 좋아요"}, headers=HDR).status_code == 200
+    data = client.get("/companion/status", headers=HDR).json()["data"]
+    assert data["reviewWriteFailures"] == before + 1 and "countWriteFailures" in data
