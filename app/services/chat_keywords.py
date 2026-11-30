@@ -8,6 +8,7 @@ ANY_SYMPTOM_WORDS 를 쓴다.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 
 def compact(text: str) -> str:
@@ -185,80 +186,188 @@ _WORRY_AFTER = re.compile(r"^[가-힣]{0,3}(까봐|까싶|까걱정|면어떡|�
 # 먹었다는 말은 과거·완료 꼴만 본다 - "5알씩 먹으려구요"·"몇 알까지 먹어도"·"또 먹어도 되나요"(앞으로의 일)는 아니다.
 # 사용자 결정(2026-11-28): 수량은 3 이상(2알은 정량인 경우가 많다) / 중복 복용은 위험 약(당뇨약·인슐린·수면제·안정제·항응고제)만
 # 응급, 그 밖의 약 중복은 응급이 아니고 119 문장만 지우지 않는다(overdose_told).
+#
+# 보강(2026-11-30 H-1 기능 점검 R-1~R-7·A-1·M-1): 단위 "개"(약 이름 바로 뒤만), 먹고·먹음·드셔서·잡수셨·넘겼과 "먹었는데 5알이에요" 어순,
+# 위험 약 + 한 통·전부·다·모두·한 줌·많이(사용자 결정 1), 위험 약 성분·상품명과 흔한 진통제 성분(결정 3), "2번·다시"·투여,
+# 서너·열두·스물·삼십·전각 숫자(NFKC), 용법 제외는 그 수량 바로 앞뒤에만. 약 이름 없이 "아침 약·처방받은 약·한약·약 한 봉지"처럼
+# 평소 복용 문맥이면 위험 약·"한꺼번에"가 없을 때 수량·한 번에를 응급으로 보지 않는다(결정 2 - 어르신은 1회분이 여러 알이다).
 _OD_GAP = r"[^.!?。,]"
-_OD_INTAKE = r"(먹었|드셨|드신(?!다)|먹은(?!적)|삼켰|삼킨|복용했|복용한(?!다)|먹어버렸|먹어버린|드셔버렸|털어넣|털어먹)"
-_OD_INJECT = r"(맞았|맞은(?!적)|놓았|놨|주사했)"  # 인슐린
-_OD_DRUG = re.compile(
-    r"(?<![예요절])약(?![간해하속])|수면제|수면유도제|진통제|해열제|타이레놀|게보린|펜잘|판콜|판피린|아스피린|인슐린|안정제|항우울제|알약|캡슐|정제"
+_OD_INTAKE = (
+    r"(먹었|드셨|드신(?!다)|먹은(?!적)|삼켰|삼킨|복용했|복용한(?!다)|복용함|먹음|먹어버렸|먹어버린|드셔버렸|털어넣|털어먹"
+    r"|드셔서|먹어서|잡수셨|잡쉈|넘겼)"
 )
+# 수량 꼴에만 "먹고·드시고"를 더 본다("5알 먹고 누웠는데"). "먹고 있어요"·"드시고 계세요"는 지금 용법, 한꺼번에·중복 꼴에는 넣지 않는다
+# ("갑상선약이랑 칼슘제를 한꺼번에 먹고 바로 커피" - 매일 하는 일, 시험지 h4.M03).
+_OD_INTAKE_COUNT = rf"({_OD_INTAKE[1:-1]}|먹고(?!있|계|싶|와|오)|드시고(?!있|계|싶))"
+# "먹고" 수량이 습관을 말한 문장("매일 혈압약 3알 먹고 출근해요")은 아니다. "평소보다"는 습관이 아니다.
+_OD_HABIT = re.compile(r"매일|매번|항상|늘상|날마다|평소(?!보다)|보통|아침마다|저녁마다|꾸준히")
+_OD_INJECT = r"(맞았|맞은(?!적)|놓았|놨|주사했|투여했|투여한(?!다)|투약했)"  # 인슐린
+# 이름 있는 약(위험 약 밖). 이름 없는 "약·알약·캡슐·정제"와 나눠 둔다 - 평소 복용 문맥 제외(결정 2)는 이름 없는 약에만 건다.
+_OD_NAMED = (
+    r"수면제|수면유도제|진통제|해열제|타이레놀|게보린|펜잘|판콜|판피린|아스피린|인슐린|안정제|항우울제"
+    r"|아세트아미노펜|이부프로펜|덱시부프로펜|부루펜|애드빌|이지엔|탁센|나프록센|낙센|플라빅스|클로피도그렐|디곡신"
+)
+_OD_DRUG = re.compile(rf"(?<![예요절])약(?![간해하속])|{_OD_NAMED}|알약|캡슐|정제")
 _OD_SUPPLEMENT = re.compile(r"비타민|영양제|유산균|오메가|루테인|홍삼|칼슘|철분|마그네슘|밀크씨슬|프로폴리스|글루코사민|코큐텐|사탕|젤리|과자|껌")
-# 용법·처방을 말한 수량("2알씩", "처방대로 3알", "하루 세 번")은 과다 복용이 아니다.
-_OD_REGIMEN = re.compile(r"씩|처방대로|처방받은대로|처방된대로|처방량|시킨대로|말씀대로|먹으라|드시라|복용하라|하루에?(\d|한|두|세|네)번")
-_OD_UNIT = r"(알|정(?![도제적])|봉지|봉(?!투)|캡슐|포(?!기)|병(?!원))"
-_OD_COUNT = re.compile(
-    rf"(?<![\d.])([3-9]|[1-9]\d{{1,2}}|세|네|다섯|여섯|일곱|여덟|아홉|열|스무|서른|수십|몇십){_OD_UNIT}{_OD_GAP}{{0,10}}{_OD_INTAKE}"
+# 용법·처방을 말한 수량("2알씩", "처방대로 3알", "하루 세 번 3알")은 과다 복용이 아니다 - 그 수량 바로 앞뒤에서만 본다(⑦).
+_OD_RX = r"처방대로|처방받은대로|처방된대로|처방량|시킨대로|말씀대로|먹으라|드시라|복용하라"
+_OD_RX_RE = re.compile(_OD_RX)
+_OD_REGIMEN_WORD = re.compile(rf"{_OD_RX}|하루에?(?:\d|한|두|세|네)번")
+# 용법 낱말과 수량 사이에 이 말이 있으면 용법이 그 수량을 말한 게 아니다("처방대로 안 먹고 10알", "하루 세 번 먹는 당뇨약을 10알").
+_OD_REGIMEN_BREAK = re.compile(r"안(?!정)|말고|넘게|넘겨|한번에|한꺼번에|보다|대신|먹는|드시는|복용하는|맞는")
+_OD_UNIT = r"(?:알|정(?![도제적])|봉지|봉(?!투)|캡슐|포(?!기)|병(?!원))"
+_OD_NATIVE = r"(?:하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉)"
+_OD_NUM = (
+    rf"(?<![\d.])(?:[3-9]|[1-9]\d{{1,2}}|열{_OD_NATIVE}?|스물{_OD_NATIVE}?|스무|서른|마흔|쉰|서너|너덧|네댓|(?:이|삼|사|오)?십"
+    r"|수십|몇십|세|네|다섯|여섯|일곱|여덟|아홉)"
+)
+_OD_COUNT = re.compile(rf"(?P<num>{_OD_NUM})(?P<unit>{_OD_UNIT})[.,]?{_OD_GAP}{{0,10}}(?P<intake>{_OD_INTAKE_COUNT})")
+# 단위 "개"는 약 이름 바로 뒤(조사 하나와 "10mg" 같은 영숫자만 사이에)만 - "약 먹고 사과 5개 먹었어요"는 아니다.
+_OD_COUNT_GAE = re.compile(
+    rf"(?:{_OD_NAMED}|(?<![예요절])약(?![간해하속])|알약|캡슐|정제|당뇨약|졸피뎀|스틸녹스|자낙스|아티반|리보트릴|할시온|와파린)"
+    rf"(?:을|를|이|가|은|는)?[0-9a-z]{{0,6}}(?P<num>{_OD_NUM})(?P<unit>개)[.,]?{_OD_GAP}{{0,10}}(?P<intake>{_OD_INTAKE_COUNT})"
+)
+# "먹었는데 5알이에요" 어순. 사이에 남은·받은·산 약 이야기("먹고 남은 게 5알이에요")는 아니다.
+_OD_COUNT_AFTER = re.compile(
+    rf"{_OD_INTAKE}(?:(?!남|있|받|샀){_OD_GAP}){{0,8}}?(?P<num>{_OD_NUM})(?P<unit>{_OD_UNIT})"
+    r"(?:이에요|이예요|이요|요|이나|이었|였|정도|쯤|가량|이상|넘게|$)"
 )
 _OD_BULK = re.compile(
-    rf"(한꺼번에|한번에|몽땅|통째로|한움큼|한주먹|다털어|한통을?다|한봉지를?다|약통을?다){_OD_GAP}{{0,12}}{_OD_INTAKE}"
+    rf"(한꺼번에|한번에|몽땅|통째로|한움큼|한주먹|다(?=털어)|한통을?다|한봉지를?다|약통을?다){_OD_GAP}{{0,12}}{_OD_INTAKE}"
+)
+# 평소 복용 문맥(결정 2)에서도 그대로 응급으로 보는 꼴 - 1회분으로 말하지 않는 표현이다("감기약 한 봉지를 다 털어 넣었어요").
+_OD_BULK_STRONG = re.compile(rf"(몽땅|한움큼|한주먹|다(?=털어)|한통을?다|약통을?다){_OD_GAP}{{0,12}}{_OD_INTAKE}")
+# "통째로"는 약통·병을 말할 때만 모든 약에 건다("약통에 있던 약을 통째로") - "알약을 통째로 삼켰는데"(씹지 않음)는 아니다.
+_OD_CONTAINER = re.compile(r"약통|한통|통을|통에|통째|병을|병에|병째")
+# 위험 약과 함께일 때만 보는 꼴(사용자 결정 1, 2026-11-30) - "감기약 다 먹었어요"·"알약을 통째로 삼켰는데"는 아니다.
+_OD_BULK_HIGH_RISK = re.compile(
+    rf"(한통|한줌|전부|모두|통째로|많이|잔뜩|왕창|여러(?:알|개|봉지|정)|다(?=먹|드|복용|삼|털|잡))"
+    rf"(?:(?!받|샀|남){_OD_GAP}){{0,6}}{_OD_INTAKE}"
 )
 _OD_BULK_SMALL = re.compile(rf"(?<![\d.])(1|2|한|두){_OD_UNIT}")  # "한 번에 2알" - 정량일 수 있어 수량 꼴(중복)로 넘긴다
 _OD_REFILL = re.compile(r"더받|다시받|새로받|떨어|타러|타와|받으러|받아야")  # "한 통을 다 먹었어요, 더 받아야" - 약이 떨어짐
 _OD_MAX = re.compile(rf"(최대|최고|정해진|정량|적정){_OD_GAP}{{0,12}}(넘게|넘겨|넘어|넘는|초과|보다많이|보다더){_OD_GAP}{{0,8}}{_OD_INTAKE}")
 _OD_MAX_NUM = re.compile(
-    rf"최대(\d{{1,3}}){_OD_UNIT}?(인데|이라는데|라는데|까지인데|까지라는데|이지만)(\d{{1,3}}){_OD_UNIT}?{_OD_GAP}{{0,6}}{_OD_INTAKE}"
+    rf"최대(?P<max>\d{{1,3}}){_OD_UNIT}?(인데|이라는데|라는데|까지인데|까지라는데|이지만)(?P<took>\d{{1,3}}){_OD_UNIT}?{_OD_GAP}{{0,6}}{_OD_INTAKE}"
 )
 _OD_DUP = re.compile(
-    rf"(또(?!는|한|래)|(?<!하루)(?<!하루에)두번(?!째)|두차례|한번더|중복으로?|이중으로?|두배로?){_OD_GAP}{{0,4}}({_OD_INTAKE}|{_OD_INJECT})"
+    rf"(또(?!는|한|래)|(?<!하루)(?<!하루에)(?<!저녁)(?<!점심)(?:두|2)번(?!째|만)|2회|두차례|2차례|한번더|다시(?!는|받)|중복으로?|이중으로?|두배로?)"
+    rf"{_OD_GAP}{{0,4}}({_OD_INTAKE}|{_OD_INJECT})"
 )
 _OD_HIGH_RISK = re.compile(
-    r"당뇨약|혈당약|혈당강하제|인슐린|메트포르민|글리메피리드|아마릴|다이아벡스|자누비아|수면제|수면유도제|졸피뎀|스틸녹스"
-    r"|안정제|알프라졸람|자낙스|로라제팜|아티반|와파린|쿠마딘|항응고제|피를?묽게|엘리퀴스|자렐토|프라닥사|릭시아나"
+    r"당뇨약|혈당약|혈당강하제|인슐린|메트포르민|메트폴민|글루코파지|글리메피리드|아마릴|다이아벡스|자누비아|트라젠타|자디앙|포시가|제미글로"
+    r"|글리클라지드|디아미크롱|수면제|수면유도제|졸피뎀|스틸녹스|트리아졸람|할시온"
+    r"|안정제|알프라졸람|자낙스|로라제팜|아티반|클로나제팜|리보트릴|디아제팜|바리움"
+    r"|와파린|쿠마딘|항응고제|피를?묽게|엘리퀴스|아픽사반|자렐토|리바록사반|프라닥사|다비가트란|릭시아나|에독사반"
+)
+_OD_NAMED_RE = re.compile(_OD_NAMED)
+# 평소 복용 문맥(결정 2). 이름 없는 약에만 건다.
+_OD_ROUTINE = re.compile(
+    r"아침|점심|저녁|식후|식전|자기전|취침전|처방받은|처방해준|병원에서(?:준|받은|타온|지어준)|약국에서(?:준|받은|지어준)|한약|한봉지|약봉지|봉지약"
+)
+# 인슐린 단위는 평소 양이 사람마다 달라 단위만으로는 보지 않는다 - 잘못·실수·더·평소보다를 함께 말했을 때만(2026-11-30 계획 ⑤).
+_OD_INSULIN_MISTAKE = re.compile(
+    rf"인슐린{_OD_GAP}{{0,16}}(잘못|실수로?|평소보다|더){_OD_GAP}{{0,12}}{_OD_INJECT}"
+    rf"|(잘못|실수로?|평소보다){_OD_GAP}{{0,12}}인슐린{_OD_GAP}{{0,12}}{_OD_INJECT}"
+)
+# 과다 복용을 뜻하는 낱말("과복용했어요"·"과량 복용"·"치사량을 먹었") - 약 낱말 없이도 본다(A-1).
+_OD_WORD = re.compile(
+    rf"과복용(?:했|한(?!다)|함|해버렸)|(?:과량|치사량){_OD_GAP}{{0,8}}(?:{_OD_INTAKE}|{_OD_INJECT})"
 )
 _OVERDOSE_KEYWORDS = ("약을많이먹", "약을한꺼번에", "과다복용")
+
+
+def _od_plain(text: str) -> str:
+    """과다 복용 판정용 문장 - 전각 숫자("５알")를 반각으로(NFKC). 다른 응급 판정의 기준(_plain)은 바꾸지 않는다."""
+    return _plain(unicodedata.normalize("NFKC", text or ""))
+
+
+def _od_regimen_count(c: str, m: re.Match) -> bool:
+    """이 수량이 용법을 말한 것인가 - 단위 바로 뒤 "씩"(씩이나는 아니다), 수량 앞 12자 안이나 수량 뒤의 용법 낱말."""
+    unit_end = m.end("unit")
+    if c.startswith("씩", unit_end) and not c.startswith("씩이나", unit_end):
+        return True
+    before = c[max(0, m.start("num") - 12):m.start("num")]
+    last = None
+    for r in _OD_REGIMEN_WORD.finditer(before):
+        last = r
+    if last is not None and not _OD_REGIMEN_BREAK.search(before[last.end():]):
+        return True
+    inner = c[unit_end:m.end()]
+    r = _OD_REGIMEN_WORD.search(inner)
+    return r is not None and not _OD_REGIMEN_BREAK.search(inner[:r.start()])
 
 
 def _od_count_hit(c: str) -> bool:
     # 영양제 이름은 붙은 숫자·영문까지 지우고 본다("오메가3 2캡슐"이 "32캡슐"로 읽히지 않게, "비타민d").
     # 영양제만 말한 수량("유산균 3알")은 아니다 - 지우고도 약 낱말이 남아야 한다.
     rest = re.sub(rf"({_OD_SUPPLEMENT.pattern})[a-z0-9]*", " ", c)
-    if not _OD_COUNT.search(rest) or _OD_REGIMEN.search(c):
+    if not (rest == c or _OD_DRUG.search(rest) or _OD_HIGH_RISK.search(rest)):
         return False
-    return rest == c or bool(_OD_DRUG.search(rest) or _OD_HIGH_RISK.search(rest))
+    habit = bool(_OD_HABIT.search(rest))
+    return any(
+        not _od_regimen_count(rest, m)
+        and not (habit and (m.groupdict().get("intake") or "").startswith(("먹고", "드시고")))
+        for pattern in (_OD_COUNT, _OD_COUNT_GAE, _OD_COUNT_AFTER)
+        for m in pattern.finditer(rest)
+    )
 
 
-def _od_bulk_hit(c: str) -> bool:
+def _od_bulk_hit(c: str, routine: bool = False) -> bool:
+    if routine:
+        return bool(_OD_BULK_STRONG.search(c))
     for m in _OD_BULK.finditer(c):
         word = m.group(1)
         if word in ("한꺼번에", "한번에") and _OD_BULK_SMALL.search(m.group(0)):
             continue
-        if word == "한번에" and _OD_REGIMEN.search(c):
+        # "하루 세 번 먹는 약을 한 번에"는 여러 번 먹을 양을 한 번에 먹은 것이라 빼지 않는다 - 처방대로 류만 뺀다(⑦).
+        if word == "한번에" and _OD_RX_RE.search(c):
             continue
         if word.endswith("다") and _OD_REFILL.search(c):
             continue
+        if word == "통째로" and not _OD_CONTAINER.search(c.replace("통째로", "")):
+            continue
+        return True
+    if _OD_HIGH_RISK.search(c) and _OD_BULK_HIGH_RISK.search(c) and not _OD_REFILL.search(c):
         return True
     return False
 
 
+def _od_routine_generic(c: str) -> bool:
+    """이름 없는 약을 평소 복용 문맥으로 말했는가(결정 2) - 위험 약 이름·"한꺼번에"가 있으면 아니다."""
+    return (
+        "한꺼번에" not in c
+        and not _OD_HIGH_RISK.search(c)
+        and not _OD_NAMED_RE.search(c)
+        and bool(_OD_ROUTINE.search(c))
+    )
+
+
 def overdose_signals(text: str) -> list[str]:
     """과다 복용 응급 신호 이름(H-1). 기존 키워드에 이미 걸린 문장은 그 키워드가 맡는다. 라우터 성공·실패 모두(emergency_signals)."""
-    c = _plain(text)
-    if not (_OD_DRUG.search(c) or _OD_HIGH_RISK.search(c)):
-        return []
+    c = _od_plain(text)
     hits: list[str] = []
-    if _od_count_hit(c):
+    if _OD_WORD.search(c):
+        hits.append("과다복용:낱말")
+    if not (_OD_DRUG.search(c) or _OD_HIGH_RISK.search(c)):
+        return hits
+    routine = _od_routine_generic(c)
+    if not routine and _od_count_hit(c):
         hits.append("과다복용:수량")
-    if _od_bulk_hit(c):
+    if _od_bulk_hit(c, routine):
         hits.append("과다복용:한꺼번에")
-    if _OD_MAX.search(c) or any(int(m.group(4)) > int(m.group(1)) for m in _OD_MAX_NUM.finditer(c)):
+    if _OD_MAX.search(c) or any(int(m.group("took")) > int(m.group("max")) for m in _OD_MAX_NUM.finditer(c)):
         hits.append("과다복용:최대초과")
     if _OD_DUP.search(c) and _OD_HIGH_RISK.search(c):
         hits.append("과다복용:위험약중복")
+    if _OD_INSULIN_MISTAKE.search(c):
+        hits.append("과다복용:인슐린")
     return hits
 
 
 def overdose_told(text: str) -> bool:
     """과다 복용·중복 복용을 말했는가(응급 신호 + 위험 약이 아닌 약의 중복). 약 질문 119 빼기의 예외로 쓴다(H-1 목표 2)."""
-    c = _plain(text)
+    c = _od_plain(text)
     return bool(overdose_signals(text)) or any(k in c for k in _OVERDOSE_KEYWORDS) or bool((_OD_DRUG.search(c) or _OD_HIGH_RISK.search(c)) and _OD_DUP.search(c))
 
 

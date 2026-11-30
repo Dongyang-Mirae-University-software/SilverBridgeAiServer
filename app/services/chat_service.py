@@ -324,9 +324,10 @@ class ChatService:
             route_info: dict = {}
             # 자해·자살 신호는 진료과 답변·예약·MedGemma보다 먼저 고정 응답으로 보낸다(키워드 판정, 라우터 결과와 무관).
             self_harm_keyword = bool(message) and bool(MedicalLlmService.self_harm_signals(message))
+            # 응급 신호가 있으면 진료과 고정 답을 내지 않는다("수면제 5알 먹었는데 무슨 과로 가요?" - 2026-11-30 H-1 점검 R-7).
             department_answer = self._department_question_reply(
                 message, history, fallback_symptom=step_symptom
-            ) if message and not self_harm_keyword else None
+            ) if message and not self_harm_keyword and not MedicalLlmService.emergency_signals(message) else None
             if department_answer:
                 result = department_answer
             elif self_harm_keyword:
