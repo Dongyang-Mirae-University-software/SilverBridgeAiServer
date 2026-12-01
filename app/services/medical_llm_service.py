@@ -527,7 +527,7 @@ _CHEST_INDIGESTION_INFO = "소화불량처럼 느껴져도 심근경색 증상�
 _SYMPTOM_RULES = (
     _DrugDirectRule(
         "cough_red_flag",
-        re.compile(r"기침|목이(아프|아파|따가)|목(통증|감기)"),
+        re.compile(rf"기침|{chat_keywords.NECK}이(아프|아파|따가)|{chat_keywords.NECK}(통증|감기)"),  # 손목·발목은 아니다(2026-12-01)
         "숨이 차거나 피 섞인 기침이 나오거나 삼키기 어려우면 바로 응급실 진료를 받으세요.",
         re.compile(r"피 ?섞인|피가 섞|객혈"),
     ),
