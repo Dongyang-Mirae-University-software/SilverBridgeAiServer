@@ -214,7 +214,8 @@ def test_drug_alcohol_answer_untouched_by_quality_rules() -> None:
     message = "고혈압약 먹는데 머리가 아파서 술 마셔도 되나요"  # 힌트 신경과
     out = _gen(message, symptoms=message,
                advice="정신건강의학과 상담을 받아 보세요.")
-    assert "· 증상:" in out["reply"]
+    # 2026-12-01: 약 질문은 "증상·특징" 정리 줄을 보이지 않는다(질문을 되풀이할 뿐) - 품질 후처리를 안 탄다는 점은 아래 그대로.
+    assert "· 증상:" not in out["reply"]
     assert "정신건강의학과" in out["reply"]
     assert "궁금하신 점은" not in out["reply"]
     assert "혈압약을 드시는 중에 술을 마시면" in out["reply"]  # 기존 약 + 술 규칙은 그대로

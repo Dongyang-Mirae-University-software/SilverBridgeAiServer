@@ -1,0 +1,135 @@
+"""약 복용 중 술 질문의 답(2026-12-01 사용자 지적) - "놓친 약" 머리줄·정리 줄 노출·막연한 답.
+
+재현: "내가 무릎에 아파 약을 먹는데 술 마셔도 되나?"에 핵심 한 줄이 프롬프트 예시 2를 베낀
+"약 이름을 가지고 약사에게 놓친 약을 어떻게 드실지 확인해 주세요."가 되고, 본문에 "증상: … / 특징: …" 줄이 나왔다.
+합성 예문만 쓴다(실제 상담 없음). 모델 출력은 그 화면의 모델 칸을 그대로 흉내 낸다.
+"""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from app.core.config import Settings
+from app.services import chat_layout
+from app.services.medical_llm_service import DRUG_ALCOHOL_SENTENCES, MedicalLlmService as M
+
+COPIED = "약 이름을 가지고 약사에게 놓친 약을 어떻게 드실지 확인해 주세요."
+DIRECT = "술을 피하"
+
+
+class _Loader:
+    def __init__(self, **fields: str) -> None:
+        self.fields = {"empathy": "", "symptoms": "", "features": "", "advice": "", "reply": "", **fields}
+        self.state = SimpleNamespace(model_name="fake-medgemma")
+
+    def ensure_loaded(self) -> None:
+        return None
+
+    def generate_structured_text(self, system_prompt: str, user_prompt: str, prefill: str = "", **kwargs) -> str:  # noqa: ARG002
+        return json.dumps(self.fields, ensure_ascii=False)
+
+
+# 사용자 화면의 모델 칸(그대로)
+_SCREEN = dict(
+    empathy="무릎 통증으로 약을 복용 중이시군요. 술 마셔도 괜찮은지 궁금하시겠어요.",
+    symptoms="무릎 통증",
+    features="약 복용 문의 (술 마셔도 괜찮은지)",
+    advice=f"술 마시는 것은 약의 효과를 떨어뜨리거나 부작용을 일으킬 수 있어요. {COPIED}",
+)
+
+
+def _answer(message: str, proxy: bool = False, **fields: str) -> dict[str, Any]:
+    raw = M(Settings(), _Loader(**(fields or _SCREEN))).generate(message, {}, [], intent="medical_advice", proxy=proxy)
+    return chat_layout.apply(dict(raw), DRUG_ALCOHOL_SENTENCES)
+
+
+@pytest.mark.parametrize("message", [
+    "내가 무릎에 아파 약을 먹는데 술 마셔도 되나?",
+    "무릎 아파서 약 먹고 있는데 맥주 한 잔 해도 돼요?",
+    "허리 약 먹는 중인데 소주 마셔도 괜찮아요?",
+    "관절약 먹는데 막걸리 마셔도 되나요",
+    "소염진통제 먹고 술 마시면 안 돼?",
+    "이부프로펜 먹었는데 와인 한 잔 괜찮을까요",
+])
+def test_drug_alcohol_answer_starts_with_direct_answer(message) -> None:
+    out = _answer(message)
+    headline = out["layout"]["headline"]
+    assert DIRECT in headline and "약사" in headline, headline
+    assert "놓친 약" not in out["reply"]
+    assert "· 증상:" not in out["reply"] and "· 특징:" not in out["reply"]
+
+
+def test_painkiller_rule_names_stomach_and_liver() -> None:
+    out = _answer("소염진통제 먹고 술 마시면 안 돼?")
+    assert "위가 헐거나 피가 날" in out["reply"] and "간에 부담" in out["reply"]
+
+
+def test_proxy_uses_carer_sentence() -> None:
+    out = _answer("엄마가 무릎 약 드시는데 술 드셔도 돼요?", proxy=True)
+    assert "어르신이" in out["layout"]["headline"] and DIRECT in out["layout"]["headline"]
+
+
+@pytest.mark.parametrize("message,rule", [
+    ("무릎 아파 약 먹는데 술 마셔도 돼?", "general"),
+    ("진통제 먹고 맥주 마셔도 돼?", "painkiller"),
+    ("관절 약 먹는 중에 소주 괜찮아?", "painkiller"),
+    ("타이레놀 먹고 술 마셔도 돼?", "acetaminophen"),          # 6종이 맞으면 그 규칙만
+    ("혈압약이랑 진통제 먹는데 술 마셔도 돼?", "blood_pressure"),
+])
+def test_fallback_rules_only_when_no_specific_rule(message, rule) -> None:
+    names = [r.name for r in M.drug_alcohol_rules(message)]
+    assert rule in names
+    if rule not in ("general", "painkiller"):
+        assert not {"general", "painkiller"} & set(names)
+    else:
+        assert len(names) == 1
+
+
+@pytest.mark.parametrize("message", [
+    "예약했는데 술 마셔도 돼요?",        # 예약은 약이 아니다
+    "약속 있어서 술 마셔야 해요",
+    "약주 한 잔 해도 될까요",            # 약주는 술
+    "수술 뒤에 약 먹어도 돼요?",          # 술 없음
+])
+def test_fallback_rules_do_not_fire_on_non_drug_words(message) -> None:
+    assert M.drug_alcohol_rules(message) == []
+
+
+def test_missed_dose_question_keeps_example_sentence() -> None:
+    # 실제로 약을 빠뜨린 질문에서는 같은 문장이 맞는 말이라 그대로 둔다.
+    reply = f"걱정되셨겠어요.\n{COPIED}"
+    out, removed = M.drop_missed_dose_copy("관절약을 깜빡했는데 내일 두 번 먹어도 돼요?", reply)
+    assert removed == 0 and COPIED in out
+
+
+@pytest.mark.parametrize("message", [
+    "감기약이랑 혈압약 같이 먹어도 돼요?",
+    "무릎이 시큰거려요 약 먹어도 될까요",
+])
+def test_copied_missed_dose_sentence_dropped_elsewhere(message) -> None:
+    out, removed = M.drop_missed_dose_copy(message, f"공감 문장이에요.\n{COPIED}")
+    assert removed == 1 and "놓친 약" not in out
+    assert "약사" in out or "병원" in out or "진료" in out  # 권유가 빠지면 일반 권유 한 줄로 채운다
+
+
+def test_ordinary_symptom_answer_keeps_summary_lines() -> None:
+    # 약 질문이 아닌 일반 증상 답의 정리 줄은 그대로다.
+    raw = M(Settings(), _Loader(
+        empathy="허리가 아프셔서 힘드셨겠어요. 말씀해 주신 내용을 정리했어요.", symptoms="허리 통증 (사흘째)",
+        features="앉아 있으면 심해짐", advice="정형외과 진료를 권해드려요. 며칠이 지나도 나아지지 않으면 꼭 진료를 받아 보세요.",
+    )).generate("허리가 사흘째 아프고 앉아 있으면 더 아파요", {}, [], intent="medical_advice")
+    assert "· 증상: 허리 통증 (사흘째)" in raw["reply"] and "· 특징: 앉아 있으면 심해짐" in raw["reply"]
+
+
+def test_new_fixed_sentences_survive_drop_rules() -> None:
+    # 새 고정 문장이 약 + 술 빼기 규칙(허용·임의 조절·예시 베끼기)에 걸려 스스로 지워지지 않는다.
+    for message in ("진통제 먹고 맥주 마셔도 돼?", "무릎 아파 약 먹는데 술 마셔도 돼?"):
+        rule = M.drug_alcohol_rules(message)[0]
+        for proxy in (False, True):
+            sentence = rule.sentence.pick(proxy)
+            out, dropped, _ = M.apply_drug_alcohol_rules(message, sentence, proxy)
+            assert not dropped, (rule.name, proxy, dropped)
+            assert sentence in out

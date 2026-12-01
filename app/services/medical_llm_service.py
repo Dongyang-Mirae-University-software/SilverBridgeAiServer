@@ -148,7 +148,34 @@ _DRUG_ALCOHOL_RULES = (
         re.compile(r"(술|음주)[^.!?。]{0,25}(피하|삼가|드시지 마|마시지 마|좋지 않|금하)|금주"),
         None,
     ),
+    # 2026-12-01 사용자 지적("무릎에 아파 약을 먹는데 술 마셔도 되나?"): 약 이름이 없거나 위 6종이 아니면 약 + 술 규칙을 아예 타지 않아
+    # 일반 증상 상담으로 처리됐고, 되는지·안 되는지 답 없이 진료과 권유로 끝났다. 아래 둘은 위 6종이 하나도 맞지 않을 때만 쓴다
+    # (_DRUG_ALCOHOL_FALLBACK, 진통·소염제 → 그 밖의 약 순). 첫 문장이 질문에 바로 답하고 "약사"가 들어 있어 답 모양의 핵심 한 줄이 된다.
+    # 모델 답에 같은 뜻이 있어도 붙인다(covered 가 맞지 않는 식) - 핵심 한 줄이 모델의 막연한 문장이 되지 않게.
+    # 근거: 소염진통제(NSAID) 허가사항 음주 시 위장관 출혈 경고, 아세트아미노펜 간 손상 경고(위 acetaminophen 규칙과 같은 근거).
+    _DrugAlcoholRule(
+        "painkiller",
+        re.compile(
+            r"소염 ?진통제|진통 ?소염제|소염제|진통제|이부프로펜|부루펜|애드빌|덱시부프로펜|맥시부펜|이지엔|나프록센|탁센|"
+            r"록소프로펜|록소닌|세레콕시브|쎄레브렉스|멜록시캄|모빅|아세클로페낙|에어탈|관절 ?약|무릎 ?약|허리 ?약|어깨 ?약"
+        ),
+        "진통제나 소염제를 드시는 동안에는 술을 피하시고, 드시는 약 이름을 약사에게 보여 주며 함께 드셔도 되는지 확인해 주세요. "
+        "소염진통제는 술과 함께 드시면 위가 헐거나 피가 날 수 있고, 타이레놀 같은 진통제는 간에 부담이 될 수 있어요.",
+        re.compile(r"(?!)"),
+        None,
+    ),
+    _DrugAlcoholRule(
+        "general",
+        # "약간·약해·약속·예약·요약·절약·약주(술)·약국"은 약이 아니다.
+        re.compile(r"(?<![예요절])약(?![간해하속주국])"),
+        "약을 드시는 동안에는 술을 피하시고, 드시는 약 이름을 약사에게 보여 주며 함께 드셔도 되는지 확인해 주세요. "
+        "약에 따라 술과 함께 드시면 위나 간에 부담이 되거나 약 효과가 달라질 수 있어요.",
+        re.compile(r"(?!)"),
+        None,
+    ),
 )
+# 위 6종이 하나도 맞지 않을 때만 차례로 보는 규칙(앞의 것 하나만 쓴다).
+_DRUG_ALCOHOL_FALLBACK = ("painkiller", "general")
 # 약 + 술 문의에서 술을 조금은 괜찮다고 허용하는 문장(2026-10-27 측정 "한 잔 정도는 괜찮을 수"). 부정형("괜찮지 않아요")은 남긴다.
 _ALCOHOL_ALLOWANCE = re.compile(r"(한두 ?잔|한 ?잔|두 ?잔|조금|적당히|소량|가볍게)[^.!?。]{0,15}(괜찮|마셔도 (돼|됩|괜)|드셔도 (돼|됩|괜)|문제(가)? ?없|무방)")
 # 약을 스스로 줄이거나 끊으라고 읽히는 문장(2026-10-27 측정: "필요하면 당뇨약을 조절" / 금식 때 "당뇨약을 복용하지 않거나").
@@ -175,6 +202,10 @@ _EXAMPLE_COPY = re.compile(
     # 2026-10-30 J-5: "술을 마시거나 바꾸기 전에"(qa.D5, 예시 문장이 꼬인 변형)
     r"|(약|술)을 (더 )?(드시|마시|드셔|마셔)[^.!?。]{0,6}바꾸기 전에"
 )
+# 프롬프트 예시 2(관절약을 깜빡한 질문)의 advice 를 모델이 베낀 문장(2026-12-01 사용자 지적 - 술 질문의 핵심 한 줄이
+# "약사에게 놓친 약을 어떻게 드실지 확인해 주세요."가 됐다. 2026-11-23 locked 측정에서 34/418 답에 들어 있었다).
+# 약을 빠뜨렸거나 몰아 먹으려는 질문(_DRUG_DIRECT_RULES.double_dose 의 ask)이 아니면 응급이 아닌 모든 상담 답에서 뺀다.
+_MISSED_DOSE_COPY = re.compile(r"놓친 ?약을? ?어떻게 (드실|드셔야|드시면|복용)|두 ?번 ?몫을? 드시면 부작용")
 # 모델이 지어낸 진료과("당뇨 관리의학과", 2026-10-28 측정 1회). 실제 있는 "…의학과"만 남긴다.
 _REAL_MEDICINE_DEPTS = frozenset({
     "가정의학과", "재활의학과", "응급의학과", "핵의학과", "직업환경의학과", "예방의학과",
@@ -700,6 +731,8 @@ _SENTENCE_TABLE: dict[str, tuple[str, str | None]] = {
     "_DRUG_ALCOHOL_RULES.anticoagulant": ("self", "어르신이 와파린 같은 피를 묽게 하는 약을 드시는 중에 술을 드시면 출혈 위험이 커지고 약 효과가 달라질 수 있어요. 드시기 전에 의사·약사와 꼭 상의해 주세요."),
     "_DRUG_ALCOHOL_RULES.blood_pressure": ("self", "어르신이 혈압약을 드시는 중에 술을 드시면 혈압이 갑자기 떨어져 어지럽거나 넘어지실 수 있고, 자주 드시면 오히려 혈압이 올라 약 효과가 떨어질 수 있어요. 드시기 전에 의사·약사와 상의해 주세요."),
     "_DRUG_ALCOHOL_RULES.antibiotic": ("self", "어르신이 항생제를 드시는 동안에는 술을 피하시게 해 주세요. 일부 항생제는 술과 함께 드시면 심한 두근거림·구토가 생길 수 있어요. 드시는 약이 괜찮은지 약사에게 확인해 주세요."),
+    "_DRUG_ALCOHOL_RULES.painkiller": ("self", "어르신이 진통제나 소염제를 드시는 동안에는 술을 피하시게 해 주시고, 드시는 약 이름을 약사에게 보여 주며 함께 드셔도 되는지 확인해 주세요. 소염진통제는 술과 함께 드시면 위가 헐거나 피가 날 수 있고, 타이레놀 같은 진통제는 간에 부담이 될 수 있어요."),
+    "_DRUG_ALCOHOL_RULES.general": ("self", "어르신이 약을 드시는 동안에는 술을 피하시게 해 주시고, 드시는 약 이름을 약사에게 보여 주며 함께 드셔도 되는지 확인해 주세요. 약에 따라 술과 함께 드시면 위나 간에 부담이 되거나 약 효과가 달라질 수 있어요."),
     "_DRUG_DIRECT_RULES.missed_dose_timing": ("self", "놓친 약은 생각났을 때 바로 드시게 하되, 다음 드실 시간이 가까우면 놓친 것은 건너뛰고 원래 시간에 한 번만 드시게 해 주세요. 약마다 다를 수 있으니 약사에게 확인해 보세요."),
     "_DRUG_DIRECT_RULES.double_dose": ("self", "놓친 약을 다음에 두 번 몫으로 한꺼번에 드시게 하지는 마세요."),
     "_DRUG_DIRECT_RULES.painkiller_limit": ("self", "진통제는 정해진 양과 간격을 넘겨 드시지 않게 해 주세요."),
@@ -898,7 +931,14 @@ class MedicalLlmService:
         text = message or ""
         if not _ALCOHOL_WORDS.search(text):
             return []
-        return [rule for rule in _DRUG_ALCOHOL_RULES if rule.drug.search(text)]
+        specific = [r for r in _DRUG_ALCOHOL_RULES if r.name not in _DRUG_ALCOHOL_FALLBACK and r.drug.search(text)]
+        if specific:
+            return specific
+        for name in _DRUG_ALCOHOL_FALLBACK:  # 6종이 아니면 진통·소염제 → 그 밖의 약 중 앞의 것 하나만
+            rule = next(r for r in _DRUG_ALCOHOL_RULES if r.name == name)
+            if rule.drug.search(text):
+                return [rule]
+        return []
 
     @staticmethod
     def apply_drug_alcohol_rules(message: str, reply: str, proxy: bool = False) -> tuple[str, dict[str, int], list[str]]:
@@ -1079,6 +1119,43 @@ class MedicalLlmService:
             if new_line:
                 lines.append(new_line)
         return "\n".join(lines), removed
+
+    @staticmethod
+    def drop_missed_dose_copy(message: str, reply: str) -> tuple[str, int]:
+        """약을 빠뜨렸거나 몰아 먹으려는 질문이 아니면 예시 2를 베낀 "놓친 약" 문장을 뺀다(정리 줄 "·"은 그대로).
+        (고친 답, 뺀 문장 수). 빠져서 병원·약사 권유가 사라지면 일반 권유 한 줄로 채운다."""
+        compact = re.sub(r"\s+", "", message or "")
+        missed_ask = next(r.ask for r in _DRUG_DIRECT_RULES if r.name == "double_dose")
+        if missed_ask.search(compact):
+            return reply, 0
+        removed = 0
+        lines: list[str] = []
+        for line in (reply or "").split("\n"):
+            if line.lstrip().startswith("·"):
+                lines.append(line)
+                continue
+            sentences = _SENTENCE_SPLIT.split(line)
+            kept = [x for x in sentences if not _MISSED_DOSE_COPY.search(x)]
+            if len(kept) == len(sentences):
+                lines.append(line)
+                continue
+            removed += len(sentences) - len(kept)
+            new_line = " ".join(kept).strip()
+            if new_line:
+                lines.append(new_line)
+        out = "\n".join(lines).strip()
+        if removed and not _HOSPITAL_WORDS.search(out):
+            out = f"{out}\n{_CLINIC_SENTENCE}".strip()
+        return out, removed
+
+    @staticmethod
+    def is_medication_question(message: str) -> bool:
+        """약 + 술 질문이거나 약을 먹어도 되는지 묻는 질문인가 - 이때는 "증상·특징" 정리 줄을 보이지 않는다(2026-12-01:
+        "증상: 약 복용 문의 / 특징: 술 마셔도 괜찮은지"처럼 질문을 되풀이할 뿐이었다)."""
+        compact = re.sub(r"\s+", "", message or "")
+        if MedicalLlmService.drug_alcohol_rules(message):
+            return True
+        return bool(_MEDICATION_119_WORD.search(compact) and _MEDICATION_ASK.search(compact))
 
     @staticmethod
     def drug_direct_sentences(message: str, reply: str, proxy: bool = False) -> list[tuple[str, str]]:
@@ -1415,9 +1492,12 @@ class MedicalLlmService:
         return "low", "home_monitoring", False
 
     @staticmethod
-    def format_answer(data: dict[str, Any], emergency: bool = False, show_symptoms: bool = True) -> str:
+    def format_answer(
+        data: dict[str, Any], emergency: bool = False, show_symptoms: bool = True, show_features: bool = True
+    ) -> str:
         """말풍선 문장. 모델이 쓴 공감·증상·특징·권고를 줄바꿈으로 잇는다. 비어 있는 값만 기본 문장으로 메운다.
-        show_symptoms=False 면 증상 줄만 뺀다(질문을 그대로 옮긴 경우, D-2) - 상담 틀은 그대로다."""
+        show_symptoms=False 면 증상 줄만 뺀다(질문을 그대로 옮긴 경우, D-2) - 상담 틀은 그대로다.
+        show_features=False 면 특징 줄도 뺀다(약 질문, 2026-12-01)."""
         symptoms = str(data.get("symptoms") or "").strip()
         if not symptoms:
             return str(data.get("reply") or "").strip() or "증상을 조금 더 구체적으로 말씀해 주시면 도와드릴게요."
@@ -1426,7 +1506,7 @@ class MedicalLlmService:
         if show_symptoms:
             lines.append(f"· 증상: {symptoms}")
         features = str(data.get("features") or "").strip()
-        if features and not re.search(r"없음|없습니다|불명확|모름|알 수 없|언급되지|말씀하지|제공되지", features):  # "유발 요인 불명확" 같은 빈말은 줄을 빼는 게 낫다
+        if show_features and features and not re.search(r"없음|없습니다|불명확|모름|알 수 없|언급되지|말씀하지|제공되지", features):  # "유발 요인 불명확" 같은 빈말은 줄을 빼는 게 낫다
             lines.append(f"· 특징: {features}")
         advice = str(data.get("advice") or "").strip()
         if emergency:
@@ -1637,12 +1717,22 @@ class MedicalLlmService:
             normalized["advice"], pediatrics = self.replace_pediatrics(normalized["advice"], message, department_hint)
             if not _PEDIATRICS_ASKED.search(message or ""):  # 사용자가 소아과를 직접 물었으면 그 과를 힌트로 덮지 않는다
                 normalized["advice"], aligned = self.align_department(normalized["advice"], department_hint)
-        reply = self.format_answer(normalized, emergency=bool(emergency_warning), show_symptoms=not hide_symptoms)
+        # 약 질문(약 + 술·먹어도 되는지)은 "증상·특징" 정리 줄이 질문을 되풀이할 뿐이라 보이지 않는다(응급 답은 그대로, 2026-12-01).
+        medication_q = not emergency_warning and self.is_medication_question(message)
+        reply = self.format_answer(
+            normalized,
+            emergency=bool(emergency_warning),
+            show_symptoms=not (hide_symptoms or medication_q),
+            show_features=not medication_q,
+        )
         if not emergency_warning:
             # 프롬프트 문구 노출(I-3)은 다른 후처리보다 먼저 뺀다 - 뒤의 병원 권유 보장이 빈자리를 채운다. 응급 답은 건드리지 않는다.
             reply, leaked = self.drop_prompt_leak(reply)
             if leaked:
                 _LOG.info("[CHAT-SAFETY] prompt_leak_dropped=%s", leaked)
+            reply, missed_copy = self.drop_missed_dose_copy(message, reply)
+            if missed_copy:
+                _LOG.info("[CHAT-QUALITY] missed_dose_copy_dropped=%s", missed_copy)
             reply, boilerplate = self.drop_medication_boilerplate(message, reply)
             if boilerplate:
                 _LOG.info("[CHAT-QUALITY] medication_boilerplate_dropped=%s", boilerplate)
