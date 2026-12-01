@@ -392,7 +392,8 @@ def utterance_audio(
     "/status",
     summary="말벗 설정 상태 (키 보호 확인용)",
     description="말벗이 켜졌는지, 설정이 비었는지만 돌려준다. 키 값은 응답에 넣지 않는다. "
-                "`reviewWriteFailures`·`countWriteFailures`는 기동 이후 검수 목록·고쳐 쓰기 횟수 쓰기 실패 수(대답은 그대로 나간다 - 0이 아니면 DB·디스크 확인).",
+                "`reviewWriteFailures`·`countWriteFailures`는 기동 이후 검수 목록·고쳐 쓰기 횟수 쓰기 실패 수(대답은 그대로 나간다 - 0이 아니면 DB·디스크 확인). "
+                "`followupFixFailures`는 고쳐 쓰기 규칙에서 예외가 나 원문을 내보낸 수(0이 아니면 규칙 버그 - 로그 [COMPANION-REPLY-FIX]).",
 )
 def companion_status(settings: Settings = Depends(get_settings)) -> dict:
     status = CompanionStatus(
@@ -402,6 +403,7 @@ def companion_status(settings: Settings = Depends(get_settings)) -> dict:
         fusionRule=settings.companion_fusion_rule,
         reviewWriteFailures=review_store.failures.total,
         countWriteFailures=rewrite_counts.failures.total,
+        followupFixFailures=reply_service.FOLLOWUP_FIX_FAILURES.total,
     )
     return success_response("말벗 상태", status.model_dump())
 

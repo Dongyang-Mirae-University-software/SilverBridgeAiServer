@@ -695,3 +695,33 @@ def test_no_count_when_both_switches_off(settings, monkeypatch):
     monkeypatch.setattr(reply_service.rewrite_counts, "record", lambda *a, **k: calls.append(a))
     reply_service._apply_followup_fixes("내일 다녀오셨군요. 어떠셨어요?", "낼 병원 가", None)
     assert calls == []
+
+
+# 12/01 #373 점검 AA-1: 말 첫머리·이어 주는 말 뒤의 '낼'은 이름말이 와도 내일이다 (이름말 목록은 주어 뒤에서만 동사)
+@pytest.mark.parametrize("elder,expected", [
+    ("낼 사람 만나러 시내 가", "내일 사람 만나러 시내 가"),
+    ("낼 관리비 내러 가야지", "내일 관리비 내러 가야지"),
+    ("그래서 낼 서류 떼러 가", "그래서 내일 서류 떼러 가"),
+    ("응 낼 돈 찾으러 가", "응 내일 돈 찾으러 가"),
+])
+def test_nael_at_start_or_after_connective_is_tomorrow(elder, expected):
+    from app.services.companion.reply_service import _nael_to_tomorrow
+    assert _nael_to_tomorrow(elder) == expected
+
+
+@pytest.mark.parametrize("verb", ["관리비 낼 날이 다가와", "밥값 낼 사람 정했어", "용돈 낼 사람이 없어"])
+def test_nael_after_plain_noun_is_verb(verb):
+    from app.services.companion.reply_service import _nael_to_tomorrow
+    assert _nael_to_tomorrow(verb) == verb
+
+
+# AA-2: 안전망이 잡은 예외는 세어 둔다 (상태 API 에 싣는다)
+def test_followup_fix_failure_is_counted(settings, monkeypatch):
+    settings(companion_reply_tense_fix="rewrite", companion_reply_vague_rewrite=True)
+    before = reply_service.FOLLOWUP_FIX_FAILURES.total
+
+    def boom(*a, **k):
+        raise ValueError("rule bug")
+    monkeypatch.setattr(reply_service, "is_tense_error", boom)
+    reply_service._apply_followup_fixes("내일 다녀오셨군요. 어떠셨어요?", "낼 병원 가", None)
+    assert reply_service.FOLLOWUP_FIX_FAILURES.total == before + 1

@@ -131,7 +131,7 @@ def test_review_write_failure_shows_in_status(client, monkeypatch):
     did = client.post("/companion/dialogues", json={"wardId": "u1", "sessionId": "s1", "slot": "09:00", "question": "잘 주무셨어요?", "questionId": "q-test"}, headers=HDR).json()["data"]["dialogueId"]
     assert client.post(f"/companion/dialogues/{did}/reply", json={"text": "오늘은 손주가 와서 정말 기분이 좋아요"}, headers=HDR).status_code == 200
     data = client.get("/companion/status", headers=HDR).json()["data"]
-    assert data["reviewWriteFailures"] == before + 1 and "countWriteFailures" in data
+    assert data["reviewWriteFailures"] == before + 1 and "countWriteFailures" in data and "followupFixFailures" in data
 
 
 # 12/01 #368 점검 Y-1: 검수 쓰기가 다시 성공하면 연속 실패 수가 0으로 돌아간다
