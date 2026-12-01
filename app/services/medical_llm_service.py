@@ -833,8 +833,12 @@ class MedicalLlmService:
     @classmethod
     def answer_department(cls, message: str) -> str | None:
         """상담 답의 권장 진료과(생성 힌트·빈 조언 칸 틀). 위기가 아닌 우울 질문이면 정신건강의학과 - 문장의 다른 낱말("머리"·"잠")로
-        우울과 무관한 과를 권하지 않게(2026-11-21). 그 밖에는 증상 낱말 진료과 그대로."""
+        우울과 무관한 과를 권하지 않게(2026-11-21). 그 밖에는 증상 낱말 진료과 그대로.
+        2026-12-01 점검 D M-5: 우울 질문이라도 신체 증상 호소("배가 계속 아파요")가 있으면 정신건강의학과로 덮지 않는다 - 신체 증상 과가
+        있으면 그 과, 없으면 None(모델이 고른 과를 바꾸지 않음). 정신건강의학과는 depression_help_line 이 따로 안내한다."""
         if cls.is_depression_question(message):
+            if chat_keywords.BODY_COMPLAINT.search(chat_keywords.compact(message)):
+                return _symptom_department(message)
             return "정신건강의학과"
         return _symptom_department(message or "")
 

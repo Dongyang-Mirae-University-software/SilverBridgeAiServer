@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.services import medical_llm_service as mls
 from app.services.medical_llm_service import MedicalLlmService as M
 
 
@@ -57,3 +58,54 @@ def test_pack_question_keeps_hot_cold_pack(message) -> None:
 
 def test_numbness_still_gets_stroke_sign() -> None:
     assert "numbness_stroke_sign" in _rules("다리가 저리고 무릎이 아파요 집에서 어떻게 해요?")
+
+
+# ---- M-5: 우울 + 신체 증상 호소면 신체 증상 과, 우울만이면 정신건강의학과 -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "기운이 없고 우울한데 배가 계속 아파요 병원 어디 가야 해요?",
+        "우울하고 무릎이 아파요 어떻게 해요?",
+        "우울하고 소화가 안 돼요 어떡해요?",
+        "엄마가 우울해하시고 허리가 아프다고 하세요 어떻게 해요?",
+    ],
+)
+def test_depression_with_body_symptom_keeps_body_department(message) -> None:
+    body = mls._symptom_department(message)
+    assert body and body != "정신건강의학과"
+    assert M.answer_department(message) == body
+    # 정신건강의학과는 검사·상담 줄로 따로 안내된다.
+    assert "정신건강의학과" in (M.depression_help_line(message, "답") or "")
+
+
+def test_depression_with_body_symptom_without_department_does_not_override() -> None:
+    message = "요즘 우울하고 가슴이 답답하고 숨이 차요 어떻게 해요?"
+    assert M.answer_department(message) is None
+    assert M.align_department("내과 진료를 권해드려요.", M.answer_department(message)) == ("내과 진료를 권해드려요.", False)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "요즘 우울해서 잠을 못 자는데 어떻게 해요?",
+        "우울해서 머리가 무거운데 어디로 가야 하나요?",
+        "요즘 너무 우울해요 어떻게 해요?",
+        "우울하고 입맛이 없어요 어떻게 해요?",
+    ],
+)
+def test_depression_only_stays_psychiatry(message) -> None:
+    assert M.answer_department(message) == "정신건강의학과"
+
+
+def test_empty_advice_template_uses_body_department_for_depression_with_pain() -> None:
+    out = M._normalize_payload(
+        {"symptoms": "", "advice": ""}, "", "기운이 없고 우울한데 배가 계속 아파요 병원 어디 가야 해요?", "medical_advice", False
+    )
+    assert out["advice"].startswith("내과")
+
+
+def test_crisis_not_depression_department_path() -> None:
+    # 자해 신호는 위기 경로가 먼저 - 우울 진료과 분기를 타지 않는다.
+    assert not M.is_depression_question("죽고 싶어요 우울하고 배가 아파요 어떻게 해요?")
