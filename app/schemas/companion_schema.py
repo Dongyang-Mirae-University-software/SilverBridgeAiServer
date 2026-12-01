@@ -15,3 +15,4 @@ class CompanionStatus(BaseModel):
     fusionRule: str
     reviewWriteFailures: int = 0  # 11/27 #365 점검 X-1 - 기동 이후 검수 목록 쓰기 실패 수
     countWriteFailures: int = 0  # 고쳐 쓰기 횟수 기록 실패 수
+    followupFixFailures: int = 0  # 12/01 #373 점검 AA-2 - 고쳐 쓰기 규칙에서 예외가 나 원문을 내보낸 수 (기동 이후)

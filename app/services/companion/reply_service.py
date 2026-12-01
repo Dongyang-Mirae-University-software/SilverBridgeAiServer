@@ -11,6 +11,10 @@ from app.services.companion.llm_client import REPLY_ADAPTER, REPLY_LAST_ADAPTER,
 from app.services.companion import risk_carry
 from app.services.companion.risk import body_emergency_only, keyword_risk
 from app.services.companion.rewrite_counts import rewrite_counts
+from app.database.companion_base import WriteFailureCounter
+
+# 12/01 #373 점검 AA-2: 고쳐 쓰기 안전망이 잡은 예외 수 - 로그만으로는 규칙 버그가 계속 나도 모른다 (/companion/status 에 싣는다)
+FOLLOWUP_FIX_FAILURES = WriteFailureCounter("followup-fix")
 
 logger = logging.getLogger(__name__)
 
@@ -350,17 +354,28 @@ def _is_future_clause(clause: str) -> bool:
 #   틀린 문장을 냈다 - '낼' 바로 뒤가 꾸밈을 받는 이름말(차례·몫·돈·서류…)이거나 '테니·텐데'면 동사로 본다. '날'은 '날씨'(내일 날씨)를 빼고 본다
 #   뒤 낱말이 돈 낱말 꼬리(-비·-값·-돈·-료: 병원비·반찬값·용돈·보험료)로 끝나거나, '내다'와 함께 쓰는 말(소리·용기·의견…)이어도 동사다.
 #   '시험'은 넣지 않는다 - "큰애가 낼 시험 본대"(내일 시험)가 "선생님이 낼 시험"(문제를 냄)보다 어르신 말에 흔하다
-_NAEL_VERB_NEXT = (r"거|게|께|수|때|까|줄|만큼|건|걸|차례|순서|몫|돈|값|비용|세금|서류|숙제|사람|날(?!씨)|적|필요|여유|테니|테고|텐데"
-                   r"|소리|목소리|용기|안건|의견|결론|신청|사표"
-                   r"|[가-힣]+(?:비|값|돈|료)(?![가-힣])|[가-힣]+(?:비|값|돈|료)(?:은|는|이|가|을|를|도|만)(?![가-힣])")
-_NAEL_CANDIDATE = re.compile(r"(?<![가-힣])낼(?=(?:은|도|부터)?(?:\s+(?!" + _NAEL_VERB_NEXT + r")|$))")
+_NAEL_GRAMMAR_NEXT = r"거|게|께|수|때|까|줄|만큼|건|걸|테니|테고|텐데"  # 어디서든 동사 꼴 ('낼 거야'·'낼 테니')
+_NAEL_NOUN_NEXT = re.compile(
+    r"(?:차례|순서|몫|돈|값|비용|세금|서류|숙제|사람|날(?!씨)|적|필요|여유|소리|목소리|용기|안건|의견|결론|신청|사표"
+    r"|[가-힣]+(?:비|값|돈|료)(?![가-힣])|[가-힣]+(?:비|값|돈|료)(?:은|는|이|가|을|를|도|만)(?![가-힣]))")
+_NAEL_CANDIDATE = re.compile(r"(?<![가-힣])낼(?=(?:은|도|부터)?(?:\s+(?!" + _NAEL_GRAMMAR_NEXT + r")|$))")
 _NAEL_PREV_END = ("서", "고", "데", "니까", "니", "어", "아", "지", "야", "요", "이", "가", "은", "는", "도", "랑", "하고", "나", "난", "응", "그럼", "아마", "또")
+# 12/01 #373 점검 AA-1: 이름말 목록만으로 가르면 "낼 사람 만나러 시내 나가"(내일)까지 동사로 봤다(새 묶음 내일 계획 0/25).
+#   동사 '내다'가 이름말을 꾸밀 때는 앞에 주어가 붙는다 - 이름말 목록은 '낼' 앞 낱말이 주어·주제 조사로 끝날 때만 본다.
+#   말 첫머리와 이어 주는 말("그래서·응·아마") 뒤의 '낼'은 내일이다
+_NAEL_SUBJECT_END = ("이", "가", "은", "는", "도")
 
 
 def _nael_to_tomorrow(text: str) -> str:
     def sub(m: re.Match) -> str:
         prev = re.findall(r"[가-힣]+", text[:m.start()])
-        return "내일" if not prev or prev[-1].endswith(_NAEL_PREV_END) else m.group(0)
+        if not prev:
+            return "내일"
+        if not prev[-1].endswith(_NAEL_PREV_END):
+            return m.group(0)
+        if prev[-1].endswith(_NAEL_SUBJECT_END) and _NAEL_NOUN_NEXT.match(text[m.end():].lstrip()):
+            return m.group(0)  # "친구가 낼 차례야" - 동사
+        return "내일"
     return _NAEL_CANDIDATE.sub(sub, text)
 
 
@@ -654,10 +669,13 @@ def _template_question(word: str, fut: bool, transcript: str = "") -> str:
 def _apply_followup_fixes(text: str, transcript: str, text_mood: dict | None, past_replies=()) -> str:
     """고쳐 쓰기 안전망 (12/01 묶음 점검 Z-3): 규칙 코드에서 예외가 나도 턴이 실패하지 않게 원문을 돌려준다 (로그는 클래스명만)."""
     try:
-        return _apply_followup_fixes_impl(text, transcript, text_mood, past_replies)
+        fixed = _apply_followup_fixes_impl(text, transcript, text_mood, past_replies)
     except Exception as e:  # noqa: BLE001
         logger.warning("[COMPANION-REPLY-FIX] failed: %s", type(e).__name__)
+        FOLLOWUP_FIX_FAILURES.failed()
         return text
+    FOLLOWUP_FIX_FAILURES.succeeded()
+    return fixed
 
 
 def _apply_followup_fixes_impl(text: str, transcript: str, text_mood: dict | None, past_replies=()) -> str:
