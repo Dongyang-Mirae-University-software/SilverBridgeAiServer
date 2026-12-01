@@ -132,3 +132,22 @@ def test_review_write_failure_shows_in_status(client, monkeypatch):
     assert client.post(f"/companion/dialogues/{did}/reply", json={"text": "오늘은 손주가 와서 정말 기분이 좋아요"}, headers=HDR).status_code == 200
     data = client.get("/companion/status", headers=HDR).json()["data"]
     assert data["reviewWriteFailures"] == before + 1 and "countWriteFailures" in data
+
+
+# 12/01 #368 점검 Y-1: 검수 쓰기가 다시 성공하면 연속 실패 수가 0으로 돌아간다
+def test_review_success_resets_consecutive_failures(client, monkeypatch):
+    real_add = review_store.add
+
+    def boom(*a, **k):
+        raise RuntimeError("database is locked")
+
+    def turn(text):
+        did = client.post("/companion/dialogues", json={"wardId": "u1", "sessionId": "s1", "slot": "09:00", "question": "잘 주무셨어요?", "questionId": "q-test"}, headers=HDR).json()["data"]["dialogueId"]
+        assert client.post(f"/companion/dialogues/{did}/reply", json={"text": text}, headers=HDR).status_code == 200
+
+    monkeypatch.setattr(review_store, "add", boom)
+    turn("오늘은 손주가 와서 정말 기분이 좋아요")
+    assert review_store.failures.consecutive >= 1
+    monkeypatch.setattr(review_store, "add", real_add)
+    turn("점심은 맛있게 먹었어요")
+    assert review_store.failures.consecutive == 0
