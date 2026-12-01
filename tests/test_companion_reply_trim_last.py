@@ -1,5 +1,6 @@
 """11/23 따로 켜는 대답 스위치: ④ 세 문장 줄이기(COMPANION_REPLY_TRIM) · 마지막 인사 프롬프트 v1b(COMPANION_REPLY_LAST_PROMPT)
-· 마지막 인사 검사(COMPANION_REPLY_LAST_CHECK). 모두 기본 끔 - #339 의 STRICT 묶음과 따로 시험·채택하려고 나눴다."""
+· 마지막 인사 검사(COMPANION_REPLY_LAST_CHECK). #339 의 STRICT 묶음과 따로 시험·채택하려고
+나눴다. 처음엔 모두 기본 끔이었고, 11/23부터 TRIM 만 기본 켬(프롬프트는 v1, 마지막 인사 검사는 끔 - app/core/config.py)."""
 from __future__ import annotations
 
 from pathlib import Path

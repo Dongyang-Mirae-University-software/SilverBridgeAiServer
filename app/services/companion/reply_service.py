@@ -184,7 +184,7 @@ def is_relaxed_mood(text_mood: dict | None) -> bool:
     return bool(text_mood and text_mood.get("usable") and text_mood.get("turnLabel") in RELAX_TURN_LABELS)
 
 
-# 11/21 대답 검사 보강 (COMPANION_REPLY_STRICT, 기본 켬) - gosky 실측·품질 세트에서 남은 문제
+# 11/21 대답 검사 보강 (COMPANION_REPLY_STRICT, 11/22부터 기본 끔 - app/core/config.py) - gosky 실측·품질 세트에서 남은 문제
 # ① 마지막 인사가 어르신이 앞으로 하겠다는 일을 이미 한 일처럼 받음 ("이따가 김치찌개 데워 먹으려고" → "마무리하시는 모습이 보기 좋네요")
 STRICT_FUTURE_MARK = re.compile(r"려고|[을를할갈볼올먹]\s?거(야|예요|에요|라)|기로\s?했|이따|내일|다음\s?주|다음\s?달|주말에|나중에")
 STRICT_DONE_FORM = re.compile(r"(드|하|다녀오|가|만드|끓이|보내|사|데우|데워|먹으)셨(네요|군요|어요|다니|구나|다는|겠어요)|잘\s?드셨"
