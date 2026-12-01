@@ -1000,3 +1000,8 @@ def depression_help_question(text: str) -> bool:
     """위기가 아닌 우울 질문인가 - 우울 낱말 + 질문 꼴. 자해 신호는 여기서 보지 않는다(호출 쪽이 위기 경로를 먼저 본다)."""
     c = compact(text)
     return bool(DEPRESSION_WORD.search(c)) and bool(_DEPRESSION_ASK.search(c))
+
+# 집에서 하는 관리 고정 문장(관절 쉬기·냉찜질)을 붙이지 않는 낙상·마비·힘 빠짐·저림(2026-12-01 점검 D M-4).
+# 넘어진 뒤 통증은 골절, 마비·힘 빠짐·저림은 뇌졸중 신호일 수 있어 "쉬고 찜질" 안내가 진료를 늦출 수 있다. 공백 뺀 문장에서 본다.
+HOME_CARE_FALL = re.compile(r"넘어지|넘어졌|넘어져|넘어진|낙상|미끄러지|미끄러졌|미끄러져|미끄러진")
+HOME_CARE_WEAKNESS = re.compile(r"마비|힘이없|힘이빠|힘이안들|힘을못|못일어나|일어나지못|못움직|저리|저려|저린|저림")
