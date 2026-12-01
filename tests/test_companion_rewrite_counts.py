@@ -161,3 +161,23 @@ def test_non_sqlite_engine_gets_no_pragmas(monkeypatch):
         raise AssertionError("PRAGMA listener attached to non-sqlite engine")
     monkeypatch.setattr(cb.event, "listens_for", no_listener)
     assert isinstance(cb.create_review_engine("postgresql://x/y"), FakeEngine)
+
+
+# 12/01 묶음 점검 Z-8: 표 만들기가 실패해도 엔진은 그대로 두고, 다음 기록 때 표만 다시 만든다
+def test_table_creation_retried_without_new_engine(counts, monkeypatch):
+    from app.services.companion import rewrite_counts as rc
+    engine = counts._engine
+    counts._table_ready = False
+    real = rc.CompanionBase.metadata.create_all
+    calls = {"n": 0}
+
+    def flaky(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("disk full")
+        return real(*a, **k)
+    monkeypatch.setattr(rc.CompanionBase.metadata, "create_all", flaky)
+    counts.record([("followup", "checked")], day=date(2031, 1, 1))  # 실패 - 예외 없이 넘어간다
+    counts.record([("followup", "checked")], day=date(2031, 1, 1))  # 표를 다시 만들고 기록
+    assert counts._engine is engine and calls["n"] == 2
+    assert counts.by_day(date(2031, 1, 1), date(2031, 1, 1))[0]["followup_checked"] == 1

@@ -346,7 +346,14 @@ def _is_future_clause(clause: str) -> bool:
 #   절을 나누기 전에 시간 낱말로 쓰인 '낼'만 '내일'로 바꾼다. 동사 '내다'는 뒤 낱말("돈 낼 거야"·"회비 낼 때")과
 #   앞 낱말로 가른다 - 앞에 목적어 이름말이 오면 동사다("세금 낼 날"·"점심값 낼 사람"). 시간 '낼'은 말 첫머리이거나
 #   앞 낱말이 조사·연결 어미로 끝난다("그래서 낼"·"딸이 낼"·"나는 낼")
-_NAEL_CANDIDATE = re.compile(r"(?<![가-힣])낼(?=(?:은|도|부터)?(?:\s+(?!거|게|께|수|때|까|줄|만큼|건|걸)|$))")
+# 12/01 묶음 영향 범위 점검 Z-1: "친구가 낼 차례야"·"내가 낼 테니까"처럼 조사 뒤의 동사 '내다'를 내일로 바꿔 시제 고쳐 쓰기가
+#   틀린 문장을 냈다 - '낼' 바로 뒤가 꾸밈을 받는 이름말(차례·몫·돈·서류…)이거나 '테니·텐데'면 동사로 본다. '날'은 '날씨'(내일 날씨)를 빼고 본다
+#   뒤 낱말이 돈 낱말 꼬리(-비·-값·-돈·-료: 병원비·반찬값·용돈·보험료)로 끝나거나, '내다'와 함께 쓰는 말(소리·용기·의견…)이어도 동사다.
+#   '시험'은 넣지 않는다 - "큰애가 낼 시험 본대"(내일 시험)가 "선생님이 낼 시험"(문제를 냄)보다 어르신 말에 흔하다
+_NAEL_VERB_NEXT = (r"거|게|께|수|때|까|줄|만큼|건|걸|차례|순서|몫|돈|값|비용|세금|서류|숙제|사람|날(?!씨)|적|필요|여유|테니|테고|텐데"
+                   r"|소리|목소리|용기|안건|의견|결론|신청|사표"
+                   r"|[가-힣]+(?:비|값|돈|료)(?![가-힣])|[가-힣]+(?:비|값|돈|료)(?:은|는|이|가|을|를|도|만)(?![가-힣])")
+_NAEL_CANDIDATE = re.compile(r"(?<![가-힣])낼(?=(?:은|도|부터)?(?:\s+(?!" + _NAEL_VERB_NEXT + r")|$))")
 _NAEL_PREV_END = ("서", "고", "데", "니까", "니", "어", "아", "지", "야", "요", "이", "가", "은", "는", "도", "랑", "하고", "나", "난", "응", "그럼", "아마", "또")
 
 
@@ -645,6 +652,15 @@ def _template_question(word: str, fut: bool, transcript: str = "") -> str:
 
 
 def _apply_followup_fixes(text: str, transcript: str, text_mood: dict | None, past_replies=()) -> str:
+    """고쳐 쓰기 안전망 (12/01 묶음 점검 Z-3): 규칙 코드에서 예외가 나도 턴이 실패하지 않게 원문을 돌려준다 (로그는 클래스명만)."""
+    try:
+        return _apply_followup_fixes_impl(text, transcript, text_mood, past_replies)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[COMPANION-REPLY-FIX] failed: %s", type(e).__name__)
+        return text
+
+
+def _apply_followup_fixes_impl(text: str, transcript: str, text_mood: dict | None, past_replies=()) -> str:
     """규칙을 통과한 꼬리질문의 시제·막연한 질문을 고쳐 쓴다 (11/25, 스위치마다 기본 끔). 고친 문장도 규칙에 걸리면 원문을 둔다.
 
     LLM 을 다시 부르지 않는다 (11/26 점검 H-2: 다시 만들기(redo)를 없앴다 - 측정에서 엉뚱함이 늘었고, 한 번뿐인 다시 만들기 기회를 먼저 썼다).
@@ -653,6 +669,8 @@ def _apply_followup_fixes(text: str, transcript: str, text_mood: dict | None, pa
     로그에는 동작 이름만 남긴다 (대답·어르신 말 원문 없음). 날짜별 횟수도 남긴다 (11/27 - 재시작 뒤에도 운영 점검용, rewrite_counts).
     """
     s = get_settings()
+    if s.companion_reply_tense_fix != "rewrite" and not s.companion_reply_vague_rewrite:
+        return text  # 둘 다 끄면 횟수도 남기지 않는다 (Z-4 - 끈 상태에서 턴마다 DB 를 쓰지 않게)
     counted: list[tuple[str, str]] = [("followup", "checked")]
 
     def usable(t: str | None) -> bool:

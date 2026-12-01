@@ -57,9 +57,16 @@ class RewriteCountStore:
         return self._session_factory
 
     def _set_engine(self, url: str) -> None:
+        # 12/01 묶음 점검 Z-8: 표 만들기가 실패해도 엔진은 남긴다 (실패할 때마다 엔진을 새로 만들지 않게) - 다음 기록 때 표만 다시 만든다
         self._engine = create_review_engine(url)
-        CompanionBase.metadata.create_all(self._engine, tables=[RewriteDaily.__table__])
         self._session_factory = sessionmaker(self._engine, expire_on_commit=False)
+        self._table_ready = False
+        self._ensure_table()
+
+    def _ensure_table(self) -> None:
+        if not getattr(self, "_table_ready", False) and self._engine is not None:
+            CompanionBase.metadata.create_all(self._engine, tables=[RewriteDaily.__table__])
+            self._table_ready = True
 
     def reset_engine(self, url: str) -> None:
         """테스트용: 다른 DB 주소로 바꾼다."""
@@ -73,7 +80,9 @@ class RewriteCountStore:
         failures = self.failures
         d = (day or today_kst()).isoformat()
         try:
-            with self._sessions()() as s, s.begin():
+            sessions = self._sessions()
+            self._ensure_table()
+            with sessions() as s, s.begin():
                 for kind, outcome in outcomes:
                     if outcome not in KINDS.get(kind, ()):
                         continue

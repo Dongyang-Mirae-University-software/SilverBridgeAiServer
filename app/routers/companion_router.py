@@ -327,7 +327,8 @@ def review_decide(item_id: str, body: ReviewDecision) -> dict:
     "/ops/rewrite-counts",
     summary="꼬리질문 고쳐 쓰기 날짜별 횟수 (운영 점검용, 개수만)",
     description="KST 날짜별 꼬리질문 고쳐 쓰기를 판단한 후보 수(`followup_checked` - 최종 대답 수가 아니다. 기본값(COMPANION_LLM_RETRY=0)에서는 "
-                "규칙을 통과한 꼬리질문 턴 수와 같고, 재시도를 켜거나 지난 문장과 비슷해 다시 만든 대답은 한 턴에 두 번 세질 수 있다)와 시제 고쳐 쓰기(`tense_rewrite`·`tense_keep`), "
+                "규칙을 통과한 꼬리질문 턴 수와 같다. COMPANION_LLM_RETRY 를 켜면 한 턴이 두 번 세질 수 있고, 지난 문장과 비슷해 다시 만든 대답은 고쳐 쓰기를 거치지 않아 세지 않는다. "
+                "시제·막연한 질문을 같은 턴에 연달아 고치면 둘 다 오르고, 고쳐 쓴 뒤 안전·화제 전환·시간 초과 문장으로 바뀐 턴도 센다 - 최종으로 나간 문장 수가 아니다. 두 스위치를 모두 끄면 세지 않는다)와 시제 고쳐 쓰기(`tense_rewrite`·`tense_keep`), "
                 "막연한 질문 고쳐 쓰기(`vague_ok`·`vague_fail`) 횟수. 원문·피보호자 정보 없음. "
                 "`from`·`to`는 YYYY-MM-DD(기본 최근 30일, 최대 90일 - 보관 90일). 형식 오류·범위 초과는 422 DATE_INVALID.",
 )
