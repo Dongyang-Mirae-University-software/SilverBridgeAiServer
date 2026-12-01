@@ -70,11 +70,32 @@ def test_time_question_shows_readable_date_not_iso() -> None:
     assert not ISO.search(time_ask["ui"].label or ""), time_ask["ui"].label
 
 
-def test_reservation_choice_label_uses_readable_date() -> None:
+def _freeze_seoul_now(monkeypatch, y: int, m: int, d: int) -> None:
+    """_date_label 은 실행 시각의 KST 날짜와 비교한다 - 고정하지 않으면 예약 날짜가 오늘인 날 "오늘"로 바뀌어 실패한다
+    (2026-12-01 에 실제로 실패 - BE docs/(2026-12-01) audit-companion-write-failure-status.md Y-2)."""
+    from app.services import reservation_common
+
+    class _Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(y, m, d, 9, 0, tzinfo=ZoneInfo("Asia/Seoul")).astimezone(tz)
+    monkeypatch.setattr(reservation_common, "datetime", _Fixed)
+
+
+def test_reservation_choice_label_uses_readable_date(monkeypatch) -> None:
+    _freeze_seoul_now(monkeypatch, 2026, 11, 20)
     label = ReservationOrchestrator._reservation_choice_label(
         {"hospitalName": "서초내과", "reservationDate": "2026-12-01", "reservationTime": "10:00", "status": "예약"}
     )
     assert label == "서초내과 · 12월 1일(화) · 10:00 · 예약"
+
+
+def test_reservation_choice_label_says_today_on_the_day(monkeypatch) -> None:
+    _freeze_seoul_now(monkeypatch, 2026, 12, 1)
+    label = ReservationOrchestrator._reservation_choice_label(
+        {"hospitalName": "서초내과", "reservationDate": "2026-12-01", "reservationTime": "10:00", "status": "예약"}
+    )
+    assert label == "서초내과 · 오늘 · 10:00 · 예약"
 
 
 def test_date_choice_label() -> None:
