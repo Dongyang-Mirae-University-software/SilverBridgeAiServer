@@ -655,3 +655,43 @@ def test_each_vague_plan_prefix(word):
 def test_hana_with_negation_is_not_plan(elder):
     from app.services.companion.reply_service import _states_plan_content
     assert not _states_plan_content(elder)
+
+
+# 12/01 묶음 영향 범위 점검 Z-1: 조사 뒤의 동사 '내다'는 내일로 보지 않는다 (뒤가 꾸밈을 받는 이름말·'테니')
+@pytest.mark.parametrize("verb", ["이번엔 사촌이 낼 차례야", "형이 낼 몫은 따로 있어", "누나가 낼 서류가 남았대", "삼촌이 낼 테니까 괜찮아",
+                                  "며느리가 낼 날이 다가와", "사위가 낼 보험료가 올랐대", "손자가 낼 의견이 있대"])
+def test_nael_verb_after_subject_is_not_tomorrow(verb):
+    from app.services.companion.reply_service import _nael_to_tomorrow
+    assert _nael_to_tomorrow(verb) == verb
+
+
+@pytest.mark.parametrize("elder,expected", [("딸이 낼 온대", "딸이 내일 온대"), ("나는 낼 병원 가", "나는 내일 병원 가"),
+                                            ("낼 날씨 좋대", "내일 날씨 좋대"), ("낼 비가 온대", "내일 비가 온대"), ("큰애가 낼 시험 본대", "큰애가 내일 시험 본대")])
+def test_nael_time_after_subject_still_tomorrow(elder, expected):
+    from app.services.companion.reply_service import _nael_to_tomorrow
+    assert _nael_to_tomorrow(elder) == expected
+
+
+def test_verb_nael_does_not_trigger_tense_rewrite(settings):
+    settings(companion_reply_tense_fix="rewrite", companion_reply_vague_rewrite=False)
+    body = "손녀분과 점심을 드셨군요. 점심은 맛있게 드셨나요?"
+    assert reply_service._apply_followup_fixes(body, "점심은 손녀가 낼 차례야", None) == body
+
+
+# Z-3: 규칙 코드에서 예외가 나도 원문을 돌려준다
+def test_followup_fix_exception_returns_original(settings, monkeypatch):
+    settings(companion_reply_tense_fix="rewrite", companion_reply_vague_rewrite=True)
+
+    def boom(*a, **k):
+        raise ValueError("rule bug")
+    monkeypatch.setattr(reply_service, "is_tense_error", boom)
+    assert reply_service._apply_followup_fixes("내일 다녀오셨군요. 어떠셨어요?", "낼 병원 가", None) == "내일 다녀오셨군요. 어떠셨어요?"
+
+
+# Z-4: 두 스위치를 모두 끄면 횟수를 남기지 않는다
+def test_no_count_when_both_switches_off(settings, monkeypatch):
+    settings(companion_reply_tense_fix="off", companion_reply_vague_rewrite=False)
+    calls = []
+    monkeypatch.setattr(reply_service.rewrite_counts, "record", lambda *a, **k: calls.append(a))
+    reply_service._apply_followup_fixes("내일 다녀오셨군요. 어떠셨어요?", "낼 병원 가", None)
+    assert calls == []
