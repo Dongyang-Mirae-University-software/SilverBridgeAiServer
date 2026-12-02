@@ -124,6 +124,72 @@ def test_ordinary_symptom_answer_keeps_summary_lines() -> None:
     assert "· 증상: 허리 통증 (사흘째)" in raw["reply"] and "· 특징: 앉아 있으면 심해짐" in raw["reply"]
 
 
+# --- 2026-12-02 #376 기능 점검 반영 (H-1·H-2·M-1·M-2) ---
+
+@pytest.mark.parametrize("message", [
+    "술 마시고 약한 두통이 있어요",            # 약한
+    "약 1시간 전에 술 마셨는데 머리가 아파요",  # 대략의 약
+    "허리 약간 아픈데 술 마셔도 돼?",           # 부위 + 약간
+    "무릎 약간 붓는데 맥주 괜찮아?",
+    "치약 묻은 컵으로 소주 마셨어요",
+    "계약 끝나고 술 한잔 했어요",
+    "약 있는데 술은 안 마셔요 무릎이 아파요",   # 먹는다는 말이 약 뒤에 없다
+])
+def test_fallback_rules_need_real_drug_intake(message) -> None:
+    # H-1: 약이 아닌 "약"이 약 + 술로 잡히면 일반 증상 답의 후처리(진료과 안내 등)가 꺼진다.
+    assert M.drug_alcohol_rules(message) == []
+
+
+@pytest.mark.parametrize("message,rule", [
+    ("한약 먹는데 술 마셔도 돼요?", "general"),
+    ("엄마가 처방받은 약이 있는데 술 드셔도 돼요?", "general"),
+    ("허리 약 챙겨 먹는데 소주 한 잔 돼?", "painkiller"),
+])
+def test_fallback_rules_still_catch_real_drug_questions(message, rule) -> None:
+    assert [r.name for r in M.drug_alcohol_rules(message)] == [rule]
+
+
+@pytest.mark.parametrize("message", [
+    "엄마가 아침 약을 못 드셨는데 저녁에 두 번 드셔도 돼요?",
+    "아버지가 혈압약을 잊으셨는데 지금 드려도 될까요",
+    "어머니가 약을 안 드셨는데 어떻게 해요",
+    "할머니가 점심 약을 빼먹으셨어요",
+])
+def test_carer_missed_dose_question_keeps_sentence_and_gets_timing(message) -> None:
+    # H-2: 보호자 말투의 놓친 약 질문에서는 맞는 안내를 지우지 않고 직접 안내(missed_dose_timing)가 붙는다.
+    out, removed = M.drop_missed_dose_copy(message, f"걱정되셨겠어요.\n{COPIED}")
+    assert removed == 0 and COPIED in out
+    assert "missed_dose_timing" in [name for name, _ in M.drug_direct_sentences(message, "걱정되셨겠어요.", proxy=True)]
+
+
+def test_spaced_medication_word_after_yo_is_medication_question() -> None:
+    # M-2: 공백을 빼면 "…요 약"이 "요약"이 된다.
+    assert M.is_medication_question("무릎이 시큰거려요 약 먹어도 될까요")
+    assert not M.is_medication_question("회의 내용을 요약해 주세요")
+
+
+@pytest.mark.parametrize("message", [
+    "당뇨약 먹는데 술 마셔도 돼요?",
+    "수면제 먹고 술 마셔도 돼?",
+    "타이레놀 먹었는데 맥주 괜찮아요?",
+    "와파린 먹는 중인데 소주 마셔도 돼요?",
+    "혈압약 먹는데 막걸리 한 잔 돼요?",
+    "항생제 먹는 중에 술 마셔도 돼?",
+])
+def test_specific_rule_headline_mentions_alcohol(message) -> None:
+    # M-1: 6종도 핵심 한 줄이 "드시기 전에 의사·약사와 상의하세요"가 아니라 술에 대한 답이다.
+    for proxy in (False, True):
+        headline = _answer(message, proxy=proxy)["layout"]["headline"]
+        assert "술" in headline, (message, proxy, headline)
+
+
+def test_false_positive_is_not_answered_as_drug_alcohol() -> None:
+    out = _answer("술 마시고 약한 두통이 있어요", empathy="머리가 아프셔서 힘드시겠어요.", symptoms="두통",
+                  features="음주 뒤", advice="물을 충분히 드시고 쉬어 보세요.")
+    assert out["meta"]["drugAlcohol"] is False
+    assert "술을 피하시고" not in out["reply"]
+
+
 def test_new_fixed_sentences_survive_drop_rules() -> None:
     # 새 고정 문장이 약 + 술 빼기 규칙(허용·임의 조절·예시 베끼기)에 걸려 스스로 지워지지 않는다.
     for message in ("진통제 먹고 맥주 마셔도 돼?", "무릎 아파 약 먹는데 술 마셔도 돼?"):
