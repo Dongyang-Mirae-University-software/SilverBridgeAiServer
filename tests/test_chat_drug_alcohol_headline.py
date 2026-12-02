@@ -190,6 +190,70 @@ def test_false_positive_is_not_answered_as_drug_alcohol() -> None:
     assert "술을 피하시고" not in out["reply"]
 
 
+# --- 2026-12-02 #378 기능 점검 반영 (H-A·M-A·L-A·L-B) ---
+
+@pytest.mark.parametrize("message,rule", [
+    ("먹는 약이 있는데 술 마셔도 될까요?", "general"),
+    ("복용 중인 약이 있는데 소주 한잔 해도 돼요?", "general"),
+    ("처방받은 약 있는데 맥주 괜찮아요?", "general"),
+    ("병원에서 받은 약 있는데 술 마셔도 되나", "general"),
+    ("약을 아침저녁으로 꼬박꼬박 먹는데 술 마셔도 돼요?", "general"),
+    ("약 묵는데 술 마셔도 되나", "general"),
+    ("허리약을 하루 두 번씩 꼬박꼬박 먹는데 술 돼요?", "painkiller"),
+    ("매일 먹는 무릎약 있는데 소주 괜찮아?", "painkiller"),
+])
+def test_fallback_rules_catch_intake_before_or_far_from_drug(message, rule) -> None:
+    # H-A: 먹는다는 말이 약 앞에 오거나 12자보다 멀면 약 + 술 규칙을 타지 않아 "한두 잔 괜찮아요"가 남았다.
+    assert [r.name for r in M.drug_alcohol_rules(message)] == [rule]
+
+
+def test_intake_before_drug_drops_allowance_sentence() -> None:
+    out = _answer("먹는 약이 있는데 술 마셔도 될까요?", empathy="술 생각이 나셨군요.", symptoms="", features="",
+                  advice="한두 잔 정도는 괜찮아요. 너무 많이 드시지는 마세요.")
+    assert out["meta"]["drugAlcohol"] is True
+    assert "한두 잔 정도는 괜찮아요" not in out["reply"]
+    assert DIRECT in out["layout"]["headline"]
+
+
+@pytest.mark.parametrize("message", [
+    "약 한 시간 전에 술 마셨는데 속이 쓰려요",   # 대략의 약(한글 수사)
+    "약사 선생님이랑 술 한잔 했어요",
+    "밥 먹고 약간 쉬었다가 술 마셔도 돼?",       # 먹는다는 말 뒤의 약간
+])
+def test_fallback_rules_still_skip_non_drug_words(message) -> None:
+    assert M.drug_alcohol_rules(message) == []
+
+
+@pytest.mark.parametrize("message", [
+    "어머니가 기력이 약하셔서 식사를 잘 못 드세요",
+    "요즘 약간 입맛이 없어 아침을 거르셨어요",
+    "약 먹는 걸 안 잊으려고 알람 맞췄어요",
+    "약 놓치지 않으려면 어떻게 해요",
+    "병원 예약을 잊어버렸어요",
+])
+def test_not_missed_dose_question(message) -> None:
+    # M-A: 약이 아닌 "약"이나 예방 질문에 놓친 약 안내가 붙지 않고, 베낀 "놓친 약" 문장은 지운다.
+    names = [name for name, _ in M.drug_direct_sentences(message, "말씀 감사해요.", proxy=True)]
+    assert "missed_dose_timing" not in names and "double_dose" not in names
+    _, removed = M.drop_missed_dose_copy(message, f"걱정되셨겠어요.\n{COPIED}")
+    assert removed == 1
+
+
+@pytest.mark.parametrize("message", [
+    "약 한 알을 깜빡했는데 지금 먹어도 돼요?",     # 공백을 빼면 "약한알"
+    "어머니가 아침 약을 못 드셨는데 지금 드려도 돼요",
+])
+def test_real_missed_dose_still_detected(message) -> None:
+    names = [name for name, _ in M.drug_direct_sentences(message, "걱정되셨겠어요.", proxy=True)]
+    assert "missed_dose_timing" in names
+
+
+def test_spaced_weak_is_not_medication_question() -> None:
+    # L-A: 띄어 쓴 "약 해"는 약이 아니다(증상·특징 정리 줄이 숨었다).
+    assert not M.is_medication_question("기운이 약 해서 뭘 먹으면 좋아요")
+    assert M.is_medication_question("무릎이 시큰거려요 약 먹어도 될까요")
+
+
 def test_new_fixed_sentences_survive_drop_rules() -> None:
     # 새 고정 문장이 약 + 술 빼기 규칙(허용·임의 조절·예시 베끼기)에 걸려 스스로 지워지지 않는다.
     for message in ("진통제 먹고 맥주 마셔도 돼?", "무릎 아파 약 먹는데 술 마셔도 돼?"):
