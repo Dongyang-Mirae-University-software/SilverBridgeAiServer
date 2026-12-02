@@ -234,13 +234,15 @@ def fix_split_words(text: str, transcript: str) -> str:
     return text
 
 
-def trim_reply(text: str, is_last_turn: bool) -> str:
+def trim_reply(text: str, is_last_turn: bool, text_mood: dict | None = None) -> str:
     """④ 꼬리질문이 세 문장 이상이면 첫 문장(공감)과 마지막 질문만 남긴다 (11/21, 대체하지 않고 모델 문장을 살린다).
 
     마지막 질문이 물음으로 끝나지 않으면 그대로 둔다 (규칙 검사가 따로 본다). 마지막 인사는 줄이지 않는다.
+    글 기분이 부정인 턴은 줄이지 않는다 (12/02, 11-28 전체 점검 M-3 - 가운데 문장이 어르신의 통증·힘든 이야기를
+    받아 주는 말인 경우가 많다. 길이는 규칙 검사의 '길이 초과'가 따로 본다).
     """
     s = get_settings()
-    if is_last_turn or not (s.companion_reply_trim or s.companion_reply_strict):
+    if is_last_turn or not (s.companion_reply_trim or s.companion_reply_strict) or is_negative_mood(text_mood):
         return text
     sents = [x for x in _SENT_SPLIT.split(text.strip()) if x]
     if len(sents) <= 2 or not sents[-1].endswith("?"):
@@ -489,8 +491,13 @@ def _future_question(q: str) -> str | None:
     return None
 
 
-def rewrite_tense(body: str, transcript: str) -> str | None:
-    """앞일을 한 일로 받은 대답을 고쳐 쓴다: 질문은 어미만 앞일로, 틀린 공감 문장은 "그러시군요."로. 못 고치면 None."""
+def rewrite_tense(body: str, transcript: str, negative: bool = False) -> str | None:
+    """앞일을 한 일로 받은 대답을 고쳐 쓴다: 질문은 어미만 앞일로, 틀린 공감 문장은 "그러시군요."로. 못 고치면 None.
+
+    negative: 그 턴의 글 기분이 부정이면 질문 어미만 고친다 (12/02, 11-28 전체 점검 M-2). 공감 문장이 틀렸으면
+    "그러시군요."로 바꾸지 않고 None(모델 원문 유지)을 돌려주고, 낱말 틀 질문(P-4)도 쓰지 않는다 -
+    힘든 이야기에 건네는 공감을 맞장구 한마디로 줄이거나 틀 질문을 들이밀지 않게 (막연한 질문 고쳐 쓰기 L-4와 같은 이유).
+    """
     sents = [x for x in _SENT_SPLIT.split(body.strip()) if x]
     bad = _tense_bad_sentences(body, transcript)
     if not sents or not bad:
@@ -503,10 +510,12 @@ def rewrite_tense(body: str, transcript: str) -> str | None:
             return None
     head = [s for i, s in enumerate(sents[:last]) if i not in bad]
     if len(head) < last:  # 틀린 공감 문장은 받아 주는 말 하나로
+        if negative:
+            return None
         head = ["그러시군요."] + head
     # 11/26 재점검 2 P-4: 어르신 말이 전부 앞일인데 질문이 여전히 과거형이면("그러시군요. 간은 잘 맞았어요?") 앞일 절 낱말의 틀 질문으로.
     #   낱말을 못 찾으면 공감 문장만 고친 결과를 둔다 (원문은 공감·질문이 둘 다 틀렸다)
-    if all(f for _, f in _clause_tags(transcript)) and _still_past(TENSE_OK_PAST.sub("", question)):
+    if not negative and all(f for _, f in _clause_tags(transcript)) and _still_past(TENSE_OK_PAST.sub("", question)):
         picked = _topic_word(transcript, body)
         if picked is not None:
             question = _template_question(picked[0], True, transcript)
@@ -696,7 +705,7 @@ def _apply_followup_fixes_impl(text: str, transcript: str, text_mood: dict | Non
                 and not is_similar_to_past(t, past_replies))
 
     if s.companion_reply_tense_fix == "rewrite" and is_tense_error(text, transcript):
-        t = rewrite_tense(text, transcript)
+        t = rewrite_tense(text, transcript, negative=is_negative_mood(text_mood))
         ok = usable(t)
         logger.info("[COMPANION-REPLY-TENSE] action=%s", "rewrite" if ok else "keep")
         counted.append(("tense", "rewrite" if ok else "keep"))
@@ -964,7 +973,7 @@ def generate_reply(
             failures = ["LLM 실패"]
             llm_code = getattr(exc, "code", "UNAVAILABLE")
             continue
-        text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn)
+        text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn, text_mood)
         failures = check_reply(text, is_last_turn, transcript, text_mood)
         if not failures and not is_last_turn:  # 11/25 시제·막연한 질문 고쳐 쓰기 (스위치마다 기본 끔)
             text = _apply_followup_fixes(text, transcript, text_mood, past_replies)
@@ -996,7 +1005,7 @@ def _redo_once(llm: LlmClient, prompt: str, is_last_turn: bool, transcript: str,
         raw = _generate(llm, prompt, is_last_turn, temperature=get_settings().companion_reply_redo_temperature)
     except LlmUnavailable:
         return "", ["반복"]
-    text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn)
+    text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn, text_mood)
     failures = check_reply(text, is_last_turn, transcript, text_mood)
     if not failures and _vague_redo_on(is_last_turn) and is_vague_question(text, transcript):
         failures = ["막연한 질문"]
