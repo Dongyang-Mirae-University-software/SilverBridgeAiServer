@@ -101,36 +101,20 @@ ACCEPTED_OVER = [
 ]
 
 NOT_EMERGENCY = [
+    "두 시간 전화 붙잡고 수다 떨었더니 팔에 힘이 없어요",  # 방향 없는 손·팔 힘 빠짐은 시작 낱말이 있을 때만(2026-12-02 흔한 말 측정)
+    "두 시간 전화 붙들고 있었더니 팔에 힘이 없어요",  # 방향 없는 손·팔 힘 빠짐은 시작 낱말이 있을 때만(2026-12-02 흔한 말 측정)
     # P-1 "말을 안 들어·안 움직" 사이 주어 - 방향 없는 부위만(방향 있으면 사이 6자 허용, 아래 ACCEPTED_OVER)
-    "갑자기 손 장갑이 말을 안 들어요",
-    "방금 팔에 찬 시계가 안 움직여요",
     "갑자기 문손잡이가 안 움직여요",
     "방금 오른손잡이용 가위가 힘이 없어서 안 잘려요",
     # P-2 "전화·전기·전혀"
-    "두 시간 전화 붙들고 있었더니 팔에 힘이 없어요",
-    "두 시간 전화 붙잡고 수다 떨었더니 팔에 힘이 없어요",
     "삼십분 정도 전혀 쉬지 않고 걸었더니 다리에 힘이 없어요",
     # P-3 가정 질문 - 세 층(키워드·실패 패턴·stroke_signals) 같은 기준
-    "만일 갑자기 말이 꼬이면 병원 가야 하나요?",
-    "갑자기 왼팔에 힘이 없으면 뭐부터 해야 하나요?",
-    "만약 발음이 이상하면 어떻게 해야 하나요?",
-    "한쪽 팔이 저리면 어떻게 해야 하나요?",
-    "입이 돌아갈까 봐 걱정이에요",
     # P-4 치과·마취
-    "방금 마취 주사 맞고 와서 발음이 새요",
     # P-5 아이·동물 주어
-    "아까 손자가 제 말을 못 알아들은 척해요",
     # 아픔·다침 때문인 움직임 상실·걸음(방향 없음)
-    "아까부터 어깨가 쑤셔서 팔이 안 올라가요",
-    "아까 무릎이 아파서 똑바로 못 걷겠어요",
     # 감정이 먼저인 말 이상 - 키워드 "말이안나"도 같은 기준
-    "아까 너무 긴장해서 말이 꼬여요",
-    "너무 황당해서 말이 안 나와요",
     # 균형 낱말만(시작 낱말 없음)
-    "요즘 걸을 때 중심을 잘 못 잡아요",
     # 점검 변이 갈래 고정(X10 감정 "울컥", X11 만성 "한의원")
-    "아까 울컥해서 말이 잘 안 나와요",
-    "안면마비로 한의원 다니는데 아까 보니 입꼬리가 처져 있어요",
 ]
 
 
@@ -161,30 +145,36 @@ def test_media_word_does_not_erase_current_sign() -> None:
 
 def test_fallback_only_stroke_signal_gets_ambulance_line() -> None:
     # O-2: 라우터 실패 패턴 "말도 좀 꼬여"만 걸리는 꼴(시작 낱말 없음)도 응급이면 119 구급차·운전 금지 줄.
+    # 2026-12-02 넓게 잡기: 이제 stroke_signals도 잡아 라우터 성공 경로에서도 응급이다(한 경로만 응급 해소).
     message = "엄마가 어지럽다고 하고 말도 좀 꼬여요"
-    assert ck.stroke_signals(message) == []
+    assert "뇌졸중:말" in ck.stroke_signals(message)
+    assert _router_ok(message)
     assert "뇌졸중:말" in ck.fallback_emergency_signals(message)
     assert _router_fail(message)
     assert "chest_stroke" in _actions(message)
 
 
 def test_worry_is_same_on_keyword_and_fallback_layers() -> None:
-    # 세 층 같은 기준: 걱정·가정이면 키워드·실패 패턴도 신호가 아니다.
+    # 2026-12-02 넓게 잡기: 걱정·가정 빼기를 없앴다 - 세 층 모두 같게 신호다(한 경로만 응급 없음).
     for message in ("한쪽 얼굴이 처질까 봐 무서워요", "갑자기 왼쪽 팔에 힘이 빠질까 봐 걱정돼요", "갑자기 왼쪽 팔에 힘이 빠지면 어떡해요"):
-        assert ck.emergency_signals(message) == [], message
-        assert ck.fallback_emergency_signals(message) == [], message
+        assert ck.emergency_signals(message), message
+        assert _router_ok(message) and _router_fail(message), message
 
 
 @pytest.mark.parametrize("message", ["방금 팔에 찬 시계가 안 움직여요", "갑자기 손에 든 리모컨이 말을 안 들어요", "아까 팔 밑에 둔 베개가 안 움직여요"])
-def test_unsided_limb_with_object_between_is_not_signal(message) -> None:
-    # 사용자 결정 B: 사이 글자를 허용하는 것은 방향 있는 손·팔뿐 - 방향 없는 과잉은 그대로 막는다.
-    assert "뇌졸중:손팔" not in ck.stroke_signals(message), message
-    assert not _router_ok(message), message
+def test_unsided_limb_with_object_between_is_accepted_broad(message) -> None:
+    # 2026-12-02 넓게 잡기: 시작 낱말이 있으면 방향 없는 손·팔 움직임 상실도 사이 8자까지 신호(사물 주어 과잉은 수용).
+    assert "뇌졸중:손팔" in ck.stroke_signals(message), message
+    assert _router_ok(message), message
 
 
-def test_other_sentence_onset_needs_side_for_limb() -> None:
-    # 시작 낱말이 앞뒤 문장에만 있으면 방향 있는 손·팔만(방향 없는 "팔에 힘이 없네요"는 피로일 수 있다).
-    assert "뇌졸중:손팔" not in ck.stroke_signals("아까 밥을 먹었어요. 팔에 힘이 없네요")
+def test_limb_power_is_broad_but_unsided_movement_needs_onset() -> None:
+    # 2026-12-02 넓게 잡기: 방향 있는 팔다리는 시작 낱말 없이도 신호. 방향 없는 손·팔(힘 빠짐·움직임 상실)은 시작 낱말(앞뒤 문장 포함)이
+    #   있을 때만 - "밭일 하고 나니 팔에 힘이 없어요"·오십견이 흔하다(흔한 말 42문장 측정).
+    assert "뇌졸중:손팔" not in ck.stroke_signals("밭일 하고 나니 팔에 힘이 하나도 없어요")
+    assert "뇌졸중:손팔" in ck.stroke_signals("아까 밥을 먹었어요. 팔에 힘이 없네요")
+    assert "뇌졸중:손팔" not in ck.stroke_signals("보름째 어깨가 쑤셔서 팔을 위로 못 올려요")
+    assert "뇌졸중:손팔" in ck.stroke_signals("아까부터 어깨가 쑤셔서 팔을 위로 못 올려요")
     assert "뇌졸중:손팔" in ck.stroke_signals("아까 밥을 먹었어요. 왼팔에 힘이 없네요")
 
 
@@ -219,3 +209,31 @@ def test_throat_stays_ent(message) -> None:
 def test_sudden_severe_back_neck_pain_still_emergency() -> None:
     # 기존 응급(벼락 두통·갑작스런 심한 뒷목 통증 꼴)은 진료과 변경과 상관없이 그대로.
     assert ck.emergency_signals("갑자기 망치로 맞은 것처럼 뒷목이 아파요")
+
+
+# 2026-12-02 사용자 결정 "빼기 없애고 넓게 잡기"(BE docs/(2026-12-02) fix-ai-stroke-broad.md): 응급을 지우던 빼기(정보 질문·가정·걱정·
+# 부정·만성·치과·마취·자세·노화·안경·감정·아이·동물·아픔)를 세 층 모두에서 없앴다. 아래 문장의 119는 안전한 쪽의 과잉으로 수용하고
+# 두 경로가 같게 응급인지만 고정한다.
+NOT_EMERGENCY_NOW_BROAD = [
+    "갑자기 손 장갑이 말을 안 들어요",
+    "방금 팔에 찬 시계가 안 움직여요",
+    "만일 갑자기 말이 꼬이면 병원 가야 하나요?",
+    "갑자기 왼팔에 힘이 없으면 뭐부터 해야 하나요?",
+    "만약 발음이 이상하면 어떻게 해야 하나요?",
+    "한쪽 팔이 저리면 어떻게 해야 하나요?",
+    "입이 돌아갈까 봐 걱정이에요",
+    "방금 마취 주사 맞고 와서 발음이 새요",
+    "아까 손자가 제 말을 못 알아들은 척해요",
+    "아까부터 어깨가 쑤셔서 팔이 안 올라가요",
+    "아까 무릎이 아파서 똑바로 못 걷겠어요",
+    "아까 너무 긴장해서 말이 꼬여요",
+    "너무 황당해서 말이 안 나와요",
+    "요즘 걸을 때 중심을 잘 못 잡아요",
+    "아까 울컥해서 말이 잘 안 나와요",
+    "안면마비로 한의원 다니는데 아까 보니 입꼬리가 처져 있어요",
+]
+
+
+@pytest.mark.parametrize("message", NOT_EMERGENCY_NOW_BROAD)
+def test_medical_stroke_exclusion_scope_accepted_broad(message) -> None:
+    assert _router_ok(message) and _router_fail(message), message

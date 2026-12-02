@@ -87,14 +87,11 @@ def test_emergency_variants_caught(q: str) -> None:
 @pytest.mark.parametrize("q", [
     "알약이 커서 목에 걸려요",
     "숨이 멎을 만큼 놀랐어요",
-    "말이 꼬여서 다시 말할게요",
     "혈당이 120이에요",
     "혈당 300 넘었어요",
     "아침에 깨워도 안 일어나는 손주 때문에 힘들어요",
     "피가 조금 났는데 금방 멈췄어요",
     "갑자기 비가 와서 식은땀 날 뻔했어요",
-    "오른쪽 다리에 힘이 좀 없어요 무릎 수술 후라",
-    "갑자기 손주가 엉뚱한 소리를 해서 웃었어요",
     "치매 엄마가 저를 못 알아봐요",
     "넘어지면 못 일어나실까봐 걱정이에요",
     "쓰러지지 않게 뭘 조심해야 해요",
@@ -113,3 +110,9 @@ def test_router_ok_path_keeps_old_keyword_scope() -> None:
 def test_worry_exclusion_only_when_all_mentions_are_worry() -> None:
     # 걱정 꼴과 실제 상황이 함께면 응급이다.
     assert kw.emergency_signals("넘어지면 못 일어나실까봐 걱정했는데 지금 쓰러지셔서 못 일어나세요")
+
+
+# 2026-12-02 "빼기 없애고 넓게 잡기": 말 꼬임·한쪽 다리 힘 없음·엉뚱한 소리는 문맥(사과·수술 후·손주 농담)과 상관없이 응급이다(과잉 수용).
+@pytest.mark.parametrize("q", ["말이 꼬여서 다시 말할게요", "오른쪽 다리에 힘이 좀 없어요 무릎 수술 후라", "갑자기 손주가 엉뚱한 소리를 해서 웃었어요"])
+def test_stroke_words_are_emergency_without_router(q: str) -> None:
+    assert _fallback_turn_emergency(q)
