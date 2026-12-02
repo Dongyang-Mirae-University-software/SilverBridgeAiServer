@@ -268,9 +268,10 @@ _STROKE_LIMB = (rf"({_STROKE_LR}|오른|왼)?(손(?!자|녀|님|주|해|목|가�
 _STROKE_LIMB_LOSS = (r"(힘이{_GAP}{0,3}(빠지|빠져|빠졌|없|안들|안줘|안주어|풀려|풀렸|풀리)|힘을?못|감각이{_GAP}{0,3}(없|안느|둔|무뎌|이상)"
                      r"|감각을?못느|감각도없)").replace("{_GAP}", _GAP)
 # 움직임 상실 - 부위 바로 뒤(조사·부사 하나까지)만. 사이에 다른 주어가 끼면 아니다(P-1 "왼손 마우스가 말을 안 들어요").
+_STROKE_CTRL_CORE = (r"(말을?안들|말을?안듣|말을?듣지않|말을?안따|안움직|움직이지않|움직이질않|못움직|안올라|못올리|못올려|못들겠|못들어|못쓰|못써"
+                     r"|늘어졌|늘어져|늘어지|처졌|처져|처지)")
 _STROKE_CTRL = (r"(?:다리|발)?(?:이|가|은|는|도|을|를|만|까지|이랑|랑|하고|에)?(?:좀|잘|전혀|하나도|도통|영|통|자꾸|갑자기|금방|방금|축)?"
-                r"(말을?안들|말을?안듣|말을?듣지않|말을?안따|안움직|움직이지않|움직이질않|못움직|안올라|못올리|못올려|못들겠|못들어|못쓰|못써"
-                r"|늘어졌|늘어져|늘어지|처졌|처져|처지)")
+                + _STROKE_CTRL_CORE)
 # S-1: 앞 간격은 게으르게 - 탐욕적이면 "오른·왼·한쪽"을 간격이 먹어 방향 판정이 늘 거짓이 됐다.
 _STROKE_HAND = re.compile(rf"({_STROKE_ONSET.pattern}){_GAP}{{0,12}}?(?P<limb>{_STROKE_LIMB}){_GAP}{{0,6}}?{_STROKE_LIMB_LOSS}")
 # S-3 어순: 부위가 시작 낱말보다 앞("왼팔에 힘이 갑자기 빠졌어요"·"왼팔이 갑자기 힘이 없어요").
@@ -281,6 +282,9 @@ _STROKE_HAND_REV = re.compile(
 # 시작 낱말이 부위 앞에 붙지 않은 꼴 - 문장 안 어디든·앞뒤 문장에 시작 낱말이 있을 때(_hand_hit).
 _STROKE_HAND_BARE = re.compile(rf"(?P<limb>{_STROKE_LIMB}){_GAP}{{0,6}}?{_STROKE_LIMB_LOSS}")
 _STROKE_HAND_CTRL = re.compile(rf"(?P<limb>{_STROKE_LIMB}){_STROKE_CTRL}")
+# 방향 있는 손·팔이면 사이 6자까지("갑자기 … 오른손이 내맘대로 안 움직여요" - 2026-12-02 숨긴 세트 H041, 사용자 결정 B).
+#   방향 없는 꼴("팔에 찬 시계가 안 움직여요")은 위의 바로 뒤 꼴만 본다.
+_STROKE_HAND_CTRL_SIDED = re.compile(rf"(?P<limb>{_STROKE_LIMB}){_GAP}{{0,6}}?{_STROKE_CTRL_CORE}")
 # R-4 어순 "힘이 왼팔에 갑자기 빠졌어요"·"힘이 오른손에 하나도 안 들어가요".
 _STROKE_HAND_INV = re.compile(
     rf"(힘|감각)(이|도)?{_GAP}{{0,2}}?(?P<limb>{_STROKE_LIMB})(에|이|도)?{_GAP}{{0,4}}?(빠지|빠져|빠졌|없|안들|안느|둔|무뎌|이상|풀려|풀렸)")
@@ -394,9 +398,11 @@ def _hand_hit(seg: str, ctx_onset: bool = False) -> bool:
     seg_onset = bool(_STROKE_ONSET.search(seg))
     if not (seg_onset or ctx_onset):
         return False
-    for pattern, ctrl in ((_STROKE_HAND_BARE, False), (_STROKE_HAND_INV, False), (_STROKE_HAND_CTRL, True)):
+    for pattern, ctrl in ((_STROKE_HAND_BARE, False), (_STROKE_HAND_INV, False), (_STROKE_HAND_CTRL, True), (_STROKE_HAND_CTRL_SIDED, True)):
         for m in pattern.finditer(seg):
             sided = bool(_STROKE_SIDED.search(m.group("limb")))
+            if pattern is _STROKE_HAND_CTRL_SIDED and not sided:
+                continue
             if (sided or seg_onset) and ok(m, sided, ctrl):
                 return True
     return False

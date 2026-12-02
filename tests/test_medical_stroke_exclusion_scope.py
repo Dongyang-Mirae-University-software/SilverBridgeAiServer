@@ -84,6 +84,9 @@ EMERGENCY = [
     "방금 오른쪽 눈이 뿌옇게 됐어요",
     "아까부터 팔에 힘이 빠지고 저려요",
     "왼팔이 갑자기 또다시 힘이 쭉 빠져요",  # X15 부위 → 갑자기 → 상실(사이가 길어 BARE 갈래 밖)
+    # 방향 있는 손·팔은 "안 움직·말을 안 들어"와 사이 6자까지(사용자 결정 B)
+    "방금 바느질하는데 왼손이 제멋대로 안 움직여요",
+    "갑자기 오른팔이 아까처럼 말을 안 들어요",
 ]
 
 # 매체·지난 일 이야기 - 빼기 규칙을 걷어냈으므로(2026-12-02 사용자 결정) 안전한 쪽 과잉으로 수용, 두 경로가 같게 응급인지만 고정.
@@ -92,12 +95,15 @@ ACCEPTED_OVER = [
     "다큐에서 할머니가 갑자기 말이 꼬이는 장면을 봤어요",
     "작년에 갑자기 왼손에 감각이 없어졌었어요",
     "드라마 주인공이 갑자기 왼팔에 힘이 빠져서 넘어졌어요",
+    # 방향 있는 손·팔 + 사이 낱말 + "안 움직·말을 안 들어"(H041 보강의 대가 - 사용자 결정 B, 안전한 쪽 과잉)
+    "갑자기 왼손 장갑이 말을 안 들어요",
+    "방금 오른팔 깁스가 안 움직여요",
 ]
 
 NOT_EMERGENCY = [
-    # P-1 "말을 안 들어·안 움직" 사이 주어
-    "갑자기 왼손 장갑이 말을 안 들어요",
-    "방금 오른팔 깁스가 안 움직여요",
+    # P-1 "말을 안 들어·안 움직" 사이 주어 - 방향 없는 부위만(방향 있으면 사이 6자 허용, 아래 ACCEPTED_OVER)
+    "갑자기 손 장갑이 말을 안 들어요",
+    "방금 팔에 찬 시계가 안 움직여요",
     "갑자기 문손잡이가 안 움직여요",
     "방금 오른손잡이용 가위가 힘이 없어서 안 잘려요",
     # P-2 "전화·전기·전혀"
@@ -167,6 +173,13 @@ def test_worry_is_same_on_keyword_and_fallback_layers() -> None:
     for message in ("한쪽 얼굴이 처질까 봐 무서워요", "갑자기 왼쪽 팔에 힘이 빠질까 봐 걱정돼요", "갑자기 왼쪽 팔에 힘이 빠지면 어떡해요"):
         assert ck.emergency_signals(message) == [], message
         assert ck.fallback_emergency_signals(message) == [], message
+
+
+@pytest.mark.parametrize("message", ["방금 팔에 찬 시계가 안 움직여요", "갑자기 손에 든 리모컨이 말을 안 들어요", "아까 팔 밑에 둔 베개가 안 움직여요"])
+def test_unsided_limb_with_object_between_is_not_signal(message) -> None:
+    # 사용자 결정 B: 사이 글자를 허용하는 것은 방향 있는 손·팔뿐 - 방향 없는 과잉은 그대로 막는다.
+    assert "뇌졸중:손팔" not in ck.stroke_signals(message), message
+    assert not _router_ok(message), message
 
 
 def test_other_sentence_onset_needs_side_for_limb() -> None:
