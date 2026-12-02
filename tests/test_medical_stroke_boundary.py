@@ -99,24 +99,11 @@ def test_stroke_boundary_emergency_on_both_paths(message) -> None:
 
 # ---- 점검 PHASE B 문장 - 응급 아님(두 경로) ----------------------------------------------------------------------------
 NOT_EMERGENCY = [
-    "갑자기 마비가 오는 게 뇌졸중인가요?",  # O-1
-    "갑자기 마비가 온다는 게 무슨 뜻이에요?",  # O-1
+    "팔을 베고 잤더니 손이 저리고 감각이 없어요",  # 방향 없는 손·팔 힘 빠짐은 시작 낱말이 있을 때만(2026-12-02 흔한 말 측정)
     # O-2 매체·지난 일 문장 5개는 2026-12-02 사용자 결정("빼기 규칙 걷어내고 보강")으로 아래 ACCEPTED_OVER로 옮겼다.
-    "안면마비 때문에 한의원 다녀요",  # O-3
     "수면마비가 왔어요",  # M03
-    "어제 입원했는데 다리 마비가 있어요",  # M04
-    "뇌졸중으로 쓰러진 뒤로 왼쪽이 마비라 재활 다니고 있어요",
-    "치과에서 마취하고 왔더니 입술이 처져 보여요",
-    "팔을 베고 잤더니 손이 저리고 감각이 없어요",
     "등산하고 와서 다리가 풀려서 힘이 없어요",
-    "나이 먹으니 눈꺼풀이랑 얼굴이 처지네요",
-    "한쪽 마비가 올까 봐 걱정이에요",
-    "다행히 마비는 안 왔어요",
-    "갑자기 넘어졌는데 팔다리 마비 같은 건 없어요",
-    "갑자기 눈이 안 보이면 어떻게 해요?",
     "아까 손녀가 갑자기 말을 안 해서 서운했어요",
-    "갑자기 안경 없이 보니 눈이 안 보여요",
-    "오래전부터 다니는 한의원에서 안면마비 침을 맞아요",
 ]
 
 
@@ -151,13 +138,13 @@ def test_stroke_boundary_not_emergency(message) -> None:
 @pytest.mark.parametrize(
     "message",
     [
-        "갑자기 기가 막혀서 말이 안 나오네요",  # O-4
-        "너무 긴장해서 갑자기 말이 안 나와요",  # M16
         "아까 너무 화가 나서 말이 잘 안 나왔어요",
         "갑자기 외국인이 말을 걸었는데 못 알아들었어요",
     ],
 )
 def test_emotion_or_chat_is_not_stroke_signal(message) -> None:
+    # 2026-12-02 넓게 잡기: "갑자기 … 말이 안 나와요"(감정 문맥)는 이제 신호다(아래 _accepted_broad). 시작 낱말이 없는
+    #   "말을 못 알아들음"·"말이 잘 안 나왔어요"(과거)는 여전히 아니다.
     assert ck.stroke_signals(message) == [], message
 
 
@@ -182,8 +169,8 @@ def test_hand_side_is_read_from_whole_match() -> None:
     # S-1 결함 직접 고정: 방향 낱말이 부위에 붙어 있어도 sided 로 읽혀 저림·자세 문맥에 지워지지 않는다.
     assert "뇌졸중:손팔" in ck.stroke_signals("갑자기 오른손이 저리고 힘이 없어요")
     assert "뇌졸중:손팔" in ck.stroke_signals("갑자기 왼팔을 베고나서 힘이 없어요")
-    # 방향 없는 손팔 + 자세 문맥은 시작 낱말이 약할 때만 지운다("갑자기·방금"은 우선 - 2026-12-02 사용자 결정 R-6).
-    assert "뇌졸중:손팔" not in ck.stroke_signals("아까 팔을 베고나서 힘이 없어요")
+    # 2026-12-02 넓게 잡기: 자세 문맥 빼기를 없앴다 - 방향 없는 손팔 힘 빠짐도 신호다.
+    assert "뇌졸중:손팔" in ck.stroke_signals("아까 팔을 베고나서 힘이 없어요")
     assert "뇌졸중:손팔" in ck.stroke_signals("갑자기 팔을 베고나서 힘이 없어요")
 
 
@@ -207,3 +194,34 @@ def test_long_input_is_fast() -> None:
     M.emergency_action_sentences(text)
     ck.symptom_department(text)
     assert time.perf_counter() - start < 2.0
+
+
+# 2026-12-02 사용자 결정 "빼기 없애고 넓게 잡기"(BE docs/(2026-12-02) fix-ai-stroke-broad.md): 응급을 지우던 빼기(정보 질문·가정·걱정·
+# 부정·만성·치과·마취·자세·노화·안경·감정·아이·동물·아픔)를 세 층 모두에서 없앴다. 아래 문장의 119는 안전한 쪽의 과잉으로 수용하고
+# 두 경로가 같게 응급인지만 고정한다.
+NOT_EMERGENCY_NOW_BROAD = [
+    "갑자기 마비가 오는 게 뇌졸중인가요?",
+    "갑자기 마비가 온다는 게 무슨 뜻이에요?",
+    "안면마비 때문에 한의원 다녀요",
+    "어제 입원했는데 다리 마비가 있어요",
+    "뇌졸중으로 쓰러진 뒤로 왼쪽이 마비라 재활 다니고 있어요",
+    "치과에서 마취하고 왔더니 입술이 처져 보여요",
+    "나이 먹으니 눈꺼풀이랑 얼굴이 처지네요",
+    "한쪽 마비가 올까 봐 걱정이에요",
+    "다행히 마비는 안 왔어요",
+    "갑자기 넘어졌는데 팔다리 마비 같은 건 없어요",
+    "갑자기 눈이 안 보이면 어떻게 해요?",
+    "갑자기 안경 없이 보니 눈이 안 보여요",
+    "오래전부터 다니는 한의원에서 안면마비 침을 맞아요",
+]
+
+
+@pytest.mark.parametrize("message", NOT_EMERGENCY_NOW_BROAD)
+def test_medical_stroke_boundary_accepted_broad(message) -> None:
+    assert _router_ok(message) and _router_fail(message), message
+
+
+@pytest.mark.parametrize("message", ["갑자기 기가 막혀서 말이 안 나오네요", "너무 긴장해서 갑자기 말이 안 나와요"])
+def test_emotion_speech_is_accepted_broad(message) -> None:
+    assert ck.stroke_signals(message), message
+    assert _router_ok(message) and _router_fail(message), message
