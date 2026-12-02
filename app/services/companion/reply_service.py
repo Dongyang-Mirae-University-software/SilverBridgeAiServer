@@ -234,13 +234,15 @@ def fix_split_words(text: str, transcript: str) -> str:
     return text
 
 
-def trim_reply(text: str, is_last_turn: bool) -> str:
+def trim_reply(text: str, is_last_turn: bool, text_mood: dict | None = None) -> str:
     """④ 꼬리질문이 세 문장 이상이면 첫 문장(공감)과 마지막 질문만 남긴다 (11/21, 대체하지 않고 모델 문장을 살린다).
 
     마지막 질문이 물음으로 끝나지 않으면 그대로 둔다 (규칙 검사가 따로 본다). 마지막 인사는 줄이지 않는다.
+    글 기분이 부정인 턴은 줄이지 않는다 (12/02, 11-28 전체 점검 M-3 - 가운데 문장이 어르신의 통증·힘든 이야기를
+    받아 주는 말인 경우가 많다. 길이는 규칙 검사의 '길이 초과'가 따로 본다).
     """
     s = get_settings()
-    if is_last_turn or not (s.companion_reply_trim or s.companion_reply_strict):
+    if is_last_turn or not (s.companion_reply_trim or s.companion_reply_strict) or is_negative_mood(text_mood):
         return text
     sents = [x for x in _SENT_SPLIT.split(text.strip()) if x]
     if len(sents) <= 2 or not sents[-1].endswith("?"):
@@ -971,7 +973,7 @@ def generate_reply(
             failures = ["LLM 실패"]
             llm_code = getattr(exc, "code", "UNAVAILABLE")
             continue
-        text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn)
+        text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn, text_mood)
         failures = check_reply(text, is_last_turn, transcript, text_mood)
         if not failures and not is_last_turn:  # 11/25 시제·막연한 질문 고쳐 쓰기 (스위치마다 기본 끔)
             text = _apply_followup_fixes(text, transcript, text_mood, past_replies)
@@ -1003,7 +1005,7 @@ def _redo_once(llm: LlmClient, prompt: str, is_last_turn: bool, transcript: str,
         raw = _generate(llm, prompt, is_last_turn, temperature=get_settings().companion_reply_redo_temperature)
     except LlmUnavailable:
         return "", ["반복"]
-    text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn)
+    text = trim_reply(fix_split_words(re.sub(r"\s+", " ", raw).strip(), transcript), is_last_turn, text_mood)
     failures = check_reply(text, is_last_turn, transcript, text_mood)
     if not failures and _vague_redo_on(is_last_turn) and is_vague_question(text, transcript):
         failures = ["막연한 질문"]
