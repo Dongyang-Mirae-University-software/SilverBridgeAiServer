@@ -24,6 +24,7 @@ _FILLER = re.compile(r"^말씀해 주신 내용을 정리했어요[.!]?$")
 _SUMMARY_LINE = re.compile(r"^·\s*(증상|특징)\s*:\s*(.+)$")
 _QUESTION_LINE = re.compile(r"^·\s*(.+)$")
 _CALL_119 = re.compile(r"119")
+_ALCOHOL = re.compile(r"(?<!수)술|음주")  # 약 + 술 고정 문장 안의 술(핵심 한 줄 고르기용)
 _CALL_109 = re.compile(r"109")
 _HEADLINE_CALL = re.compile(r"전화|연락")
 # 따옴표 안 낱말은 안내할 말의 예시다("병원 찾아줘"라고 말씀해 주세요) - 병원 문장·핵심 줄 판단에서 뺀다(2026-11-01 점검 M-2).
@@ -248,8 +249,12 @@ def _general_layout(reply: str, parts: dict[str, Any], drug_alcohol: list[str], 
             if _in(s, empathy):
                 placed.append(("empathy", s))
             elif _in(s, drug_alcohol):
-                if _hospital(s) and not _CALL_119.search(s):
-                    headline_candidates.append((0, s))
+                # 약 + 술 고정 문장은 술을 말하는 문장을 먼저 고른다 - "드시기 전에 의사·약사와 상의하세요"만 핵심 한 줄이 되면
+                # 술을 마셔도 되는지에 답하지 않는다(2026-12-02 #376 점검 M-1). 술 + 상의 → 술 → 상의 순.
+                if not _CALL_119.search(s):
+                    alcohol, hospital_word = bool(_ALCOHOL.search(s)), _hospital(s)
+                    if alcohol or hospital_word:
+                        headline_candidates.append((-2 if alcohol and hospital_word else -1 if alcohol else 0, s))
                 placed.append(("body", s))
             elif _hospital(s):
                 if not _CALL_119.search(s) and not kw.LAYOUT_CONDITIONAL.search(s):

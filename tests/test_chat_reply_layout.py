@@ -361,7 +361,8 @@ def test_every_fixed_sentence_lands_in_its_slot(fixed) -> None:
             slot = _slot_of(layout, sentence)
             if fixed.name.startswith("_DRUG_ALCOHOL_RULES."):
                 assert slot in {"headline", "body", "homeCare", "visitHospitalIf"}, (fixed.name, sentence)
-                if not kw.LAYOUT_HOSPITAL.search(sentence):
+                # 술을 말하는 문장은 핵심 한 줄이 될 수 있다(2026-12-02 #376 점검 M-1). 술도 병원도 없는 설명은 본문.
+                if not kw.LAYOUT_HOSPITAL.search(sentence) and "술" not in sentence:
                     assert slot in {"body", "homeCare"}
             elif len([x for x in SPLIT.split(text) if x.strip()]) > 1:
                 # 여러 문장 고정 문장은 한 카드에 묶인다 - 병원 문장이 하나라도 있으면 '이럴 땐 병원으로'
@@ -373,9 +374,10 @@ def test_every_fixed_sentence_lands_in_its_slot(fixed) -> None:
                 assert slot == "homeCare", (fixed.name, sentence)
 
 
-def test_drug_alcohol_headline_is_the_consult_sentence() -> None:
+def test_drug_alcohol_headline_answers_about_alcohol() -> None:
+    # 2026-12-02 #376 점검 M-1: "드시기 전에 의사·약사와 상의하세요"가 아니라 술에 대한 문장이 핵심 한 줄이다.
     out = _apply(_gen("혈압약 먹는데 오늘 저녁에 소주 마셔도 될까요?", **CORPUS[2][1]))
-    assert out["layout"]["headline"].startswith("🩺 ") and "상의" in out["layout"]["headline"]
+    assert "술" in out["layout"]["headline"]
 
 
 def test_general_headline_is_department_advice() -> None:
