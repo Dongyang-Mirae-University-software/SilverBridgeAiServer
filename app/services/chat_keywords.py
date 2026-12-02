@@ -200,162 +200,273 @@ _WORRY_AFTER = re.compile(r"^[가-힣]{0,3}(까봐|까싶|까걱정|면어떡|�
 # 2026-12-01 #372 기능 점검 후속(S-1~S-5·P-1·O-1~O-5, 사용자 결정): 한쪽 손 + 저림 결함, "30분 전부터"·부위 뒤 "갑자기" 어순,
 #   한쪽 눈 가림, 구어 발음 이상·"말을 안 들어요", 수용성 실어를 더했고 정보 질문 "오는 게"·매체(TV·뉴스)·지난 일("10년 전에 … 왔었어요")·
 #   한의원·감정 표현("기가 막혀서")은 뺀다. 다른 사람 이야기("친구 아버지가 갑자기…")는 지금 상황일 수 있어 응급 그대로.
+#   2026-12-02 #375 기능 점검 후속(BE docs/(2026-12-02) audit-ai-medical-chat-stroke-boundary.md, 사용자 결정 "빼기 규칙 걷어내고 보강"):
+#   매체·지난 일·만성 "다녀" 같은 문장 전체 빼기를 없애고(R-1~R-3 회귀), 응급을 지우는 문맥은 신호 주변 창에서만 본다.
+#   세 층(stroke_signals·라우터 실패 패턴·응급 키워드)이 같은 걱정·가정·정보 기준을 쓴다. 앞 2문장·뒤 1문장 시작 낱말(R-4),
+#   구어 꼴·"왼발·왼다리"·얼굴 감각(R-5), "갑자기·방금"이 자세 문맥보다 우선(R-6), 오늘 안의 때 낱말(R-7), 균형 상실.
+#   과잉: "말을 안 들어·안 움직"은 부위 바로 뒤만(P-1), "한 시간 전화"(P-2), "…면 ~해야 하나요?"(P-3), 치과 뒤 말(P-4), 아이·동물 주어(P-5).
 _STROKE_SEGMENT = re.compile(r"[.!?。]")
 _STROKE_ONSET = re.compile(
     r"갑자기|갑작스|방금|금방|좀전|조금전|아까|자고일어나|자다가깨|자고나니|일어나보니|깨어보니"
-    r"|\d{1,3}(분|시간)(쯤|정도|가량)?전|(한|두|세|반|몇)시간(쯤|정도|가량)?전|몇분(쯤|정도)?전")
+    # "N분·N시간 전" - 뒤가 "전화·전기·전혀·전체…"이면 시간이 아니다(P-2). "전부터"는 시간이다.
+    r"|(\d{1,3}(분|시간)(쯤|정도|가량)?|(한|두|세|반|몇)시간(쯤|정도|가량)?|몇분(쯤|정도)?)전(?!화|기|혀|체|국|문|투|세|철|부(?!터))"
+    # R-7(사용자 결정 2026-12-02): 오늘 안의 때 + 부터("오전부터·점심때부터·오늘 아침부터")
+    r"|(오늘|아침|오전|점심|오후|저녁|새벽|밤)(때|녘|나절)?부터")
 _STROKE_STRONG_ONSET = re.compile(r"갑자기|갑작스|방금|금방|좀전|조금전")
 _STROKE_LR = r"(한쪽|반쪽|오른쪽|왼쪽)"
 _STROKE_MOUTH = r"입(?!원|장|학|사|금|구|맛|덧|니|안)"
-_STROKE_SIDE = re.compile(rf"{_STROKE_LR}|얼굴|안면|{_STROKE_MOUTH}|혀가|혀도")
+# R-6: "왼팔·오른다리"처럼 방향이 붙은 팔다리도 한쪽 낱말이다.
+_STROKE_SIDE = re.compile(rf"{_STROKE_LR}|얼굴|안면|{_STROKE_MOUTH}|혀가|혀도|(오른|왼)(팔|손|다리|발)")
+# ---- 응급을 지우는 문맥 - 모두 신호 주변 창에서만 본다(2026-12-02 사용자 결정 "빼기 규칙 걷어내고 보강") ----
+# 매체·지난 일 빼기는 없앴다(TV·뉴스·지난 일 이야기의 119는 안전한 쪽의 과잉으로 수용). 문장 전체에 거는 빼기는 두지 않는다 -
+#   #375의 문장 단위 빼기가 같은 문장의 지금 징후("티비 보니 갑자기 눈이 안 보여요")까지 지웠다.
+_CTX_BEFORE = 15  # 신호 앞 글자 수(공백 뺀 문장)
+_CTX_AFTER = 8
 _STROKE_ANESTHESIA = re.compile(r"마취|치과")
-_STROKE_CHRONIC = re.compile(r"예전부터|오래전|몇년|수년|몇달|년째|달째|개월째|후유증|치료중|치료받|재활|침맞|침을맞|한의원|물리치료|다니(고|는|며|면서)|다녀|다닌")
+_STROKE_CHRONIC = re.compile(r"예전부터|오래전|몇년|수년|몇달|년째|달째|개월째|후유증|치료중|치료받|재활|침맞|침을맞|한의원|물리치료")
 _STROKE_POSTURE_BASE = r"앉아|앉았|쪼그려|쪼그리|꿇|양반다리|자세|눌려|눌린|베고|베개|깔고|쥐가|쥐났|가끔|자주|때때로|운동|무리해|짐을|들고|들었"
 _STROKE_POSTURE = re.compile(rf"{_STROKE_POSTURE_BASE}|저리|저려|저린|저림")
 # 손·팔 힘 빠짐에서는 저림이 신호를 지우지 않는다(S-2 "갑자기 팔에 힘이 빠지고 저려요" - 저림은 그 자체가 감각 이상 징후).
 _HAND_POSTURE = re.compile(_STROKE_POSTURE_BASE)
-# 매체 속 이야기(O-2): "TV에서·드라마 주인공이·…왔다는 뉴스" - "TV 보다가 갑자기…"(본인 상황)는 아니다.
-_STROKE_MEDIA = re.compile(
-    r"(티비|tv|텔레비전|테레비|드라마|뉴스|영화|유튜브|방송|기사)(에서|에나|에도|주인공|속|를봤|을봤|봤|보니까|보니)"
-    r"|다는(뉴스|기사|방송|얘기를들|이야기를들)")
-# 지난 일(O-2): "10년 전·작년" 같은 지난 때 + "왔었·됐었·돌아가셨" 꼴, 지금을 가리키는 낱말이 없을 때만.
-_STROKE_PAST_TIME = re.compile(r"\d{1,3}년전|(몇|수|이|삼|십)년전|작년|재작년|옛날에|예전에")
-_STROKE_PAST_FORM = re.compile(r"(았|었|였|셨|왔|됐|갔|졌)었|돌아가셨|돌아가신")
+# 움직임 상실("안 올라가요·못 써요")·걸음 이상은 아픔·다침 때문일 수 있다 - 방향 없는 것은 이 문맥이면 뺀다.
+_HAND_PAIN = re.compile(r"아파|아프|아픈|통증|결려|결리|쑤셔|쑤시|오십견|다쳐|다쳤|삐었|삐어|부러|골절|절뚝|발목|무릎|관절")
+_FACE_AGING = re.compile(r"나이(가|들|먹)|노화|늙|주름|탄력|보톡스|필러|성형|시술|리프팅")
+_STROKE_GLASSES = re.compile(r"안경|돋보기|렌즈|눈약|안약")
+# 말 이상의 원인 - 몸(목·감기)은 신호 주변, 감정은 신호 앞에 있을 때만("기가 막혀서 말이 안 나와요" / "말을 이상하게 해서 당황스러워요"는 신호).
+_STROKE_VOICE = re.compile(r"목이쉬|목소리|쉰목|목이잠|감기(?!약)")
+_STROKE_EMOTION = re.compile(r"긴장|놀라|놀래|당황|기가막|어이없|어이가없|황당|화가|화나|감동|벅차|목이메|울컥|창피|부끄")
+_STROKE_NOT_PERSON = re.compile(r"강아지|고양이|개가|애완|반려|아기|애기|아이가|애가|애들|손주|손자|손녀|외국인|학생|앵무")
+# 가정 질문(P-3): 신호 바로 뒤 "…면"(…면서 제외) + 뒤에 묻는 말("만약 갑자기 말이 꼬이면 119 불러야 하나요?").
+_STROKE_IF_AFTER = re.compile(r"^[가-힣]{0,3}면(?!서)")
+_STROKE_ASK = re.compile(r"나요|까요|하죠|되나|하나|할지|해야|어떡|어떻게|불러야|가야|맞나|인가|건가|뭐|무엇|방법")
 _STROKE_NOW = re.compile(r"지금|오늘|방금|다시|또|요즘|어제|아까")
+# 정보 질문("마비 예방은요?"·"뇌졸중 마비란 뭐예요")
+_STROKE_INFO = re.compile(r"예방|이란|란뭐|란무엇|증상이뭐|증상은뭐|증상에는|전조|원인이")
 _PALSY = re.compile(r"(?<!소아)(?<!심장)(?<!뇌성)(?<!수면)마비")
 _PALSY_ONSET_VERB = re.compile(
     r"^(가|도|증상이|증세가)?(왔|와요|와서|와버|오고|오더|오네|온것|온거|옴|됐|되었|돼요|돼서|됨|된것|된거|된듯|되어)")
 _PALSY_NOT = re.compile(
     rf"^(가|는|도|증상은|증상이|증세는|증세가)?{_GAP}{{0,4}}(없|아니|아닌|안왔|안와|안오|안됐|안돼|안되|오나|올까|올수|오면|오는지|오는건|"
     r"오는게|오는거(?!같)|온다는|온다던|되나|될까|될수|되면|되는지|되는건|되는게|된다는)")
-_PALSY_INFO = re.compile(r"예방|이란|란뭐|란무엇")
 _FACE_DROOP = re.compile(
-    rf"({_STROKE_MOUTH}|입꼬리|입가|입술|얼굴|안면){_GAP}{{0,8}}(처지|처졌|처져|처짐|쳐지|쳐졌|쳐져|비뚤|삐뚤|일그러|틀어졌|돌아갔|돌아가|돌아간)")
-_FACE_AGING = re.compile(r"나이(가|들|먹)|노화|늙|주름|탄력|보톡스|필러|성형|시술|리프팅")
+    rf"({_STROKE_MOUTH}|입꼬리|입가|입술|얼굴|안면){_GAP}{{0,8}}"
+    r"(처지|처졌|처져|처짐|쳐지|쳐졌|쳐져|비뚤|삐뚤|일그러|틀어졌|돌아갔|돌아가|내려가|내려갔|내려앉)")  # R-5 "입꼬리가 내려갔어요"
+# R-5 방향 있는 얼굴 감각 이상("2시간 전부터 오른쪽 얼굴에 감각이 없어요") - 시작 낱말이 있을 때만.
+_FACE_NUMB = re.compile(
+    rf"({_STROKE_LR}|오른|왼)(얼굴|안면|입술|입가|볼){_GAP}{{0,6}}(감각이{_GAP}{{0,3}}(없|둔|이상|무뎌)|감각을?못|감각도없|마비)")
 _STROKE_VISION = re.compile(
     rf"({_STROKE_ONSET.pattern}){_GAP}{{0,12}}((한쪽|오른쪽|왼쪽)?눈(?!앞)|시야|(?<!눈)앞){_GAP}{{0,6}}(안보|보이지않|보이질않|캄캄|깜깜|까매|까맣)"
     rf"|({_STROKE_ONSET.pattern}){_GAP}{{0,12}}시야{_GAP}{{0,4}}(가려지|가려져|가렸|좁아|반쪽|절반)"
     # S-4 한쪽 눈(앞) 가림·흐림 - 방향 낱말이 있을 때만("눈앞이 캄캄"만 있는 실신 전조는 그대로 라우터 실패 경로).
     rf"|({_STROKE_ONSET.pattern}){_GAP}{{0,12}}(한쪽|오른쪽|왼쪽)눈(앞)?{_GAP}{{0,8}}(가려|가렸|뿌옇|뿌얘|흐릿|흐려|안보|캄캄|깜깜)"
     rf"|({_STROKE_ONSET.pattern}){_GAP}{{0,12}}눈(앞)?{_GAP}{{0,4}}(반쯤|반쪽|절반|한쪽만){_GAP}{{0,4}}(가려|가렸|안보|까맣|캄캄|깜깜|흐릿)")
-_STROKE_GLASSES = re.compile(r"안경|돋보기|렌즈|눈약|안약")
 _STROKE_DOUBLE = re.compile(rf"({_STROKE_ONSET.pattern}){_GAP}{{0,15}}(두개로|두개씩|둘로|겹쳐|겹처|겹져)(서)?보")
-_STROKE_LIMB = rf"({_STROKE_LR}|오른|왼)?(손(?!자|녀|님|주|해|목|가락)|팔(?!십|자|순|목|가락))|{_STROKE_LR}(다리|발)"
-_STROKE_LIMB_LOSS = (r"(힘이{_GAP}{0,3}(빠지|빠져|빠졌|없|안들|안줘|안주어)|힘을?못|감각이{_GAP}{0,3}(없|안느|둔|무뎌|이상)|감각을?못느|감각도없"
-                     r"|말을?안들|말을?안듣|말을?듣지않|말을?안따|안움직|움직이지않|움직이질않|못움직)"  # S-5 "팔다리가 말을 안 들어요"
-                     .replace("{_GAP}", _GAP))
-# S-1: 앞 간격은 게으르게 - 탐욕적이면 "오른·왼·한쪽"을 간격이 먹어 방향 판정(_hand_hit sided)이 늘 거짓이 됐다.
+# 손·팔(방향 없어도), 다리·발(방향 있을 때만 - R-5 "왼발·왼다리"도). "손잡이"는 손이 아니다(P-1 "오른손잡이 손주").
+_STROKE_LIMB = (rf"({_STROKE_LR}|오른|왼)?(손(?!자|녀|님|주|해|목|가락|잡이)|팔(?!십|자|순|목|가락))"
+                rf"|({_STROKE_LR}|오른|왼)(다리|발(?!목|가락|톱|등))")
+# 힘·감각 상실 - 부위와 사이 6자까지("왼팔에 힘이 하나도 없어요"). R-5 "힘이 풀려".
+_STROKE_LIMB_LOSS = (r"(힘이{_GAP}{0,3}(빠지|빠져|빠졌|없|안들|안줘|안주어|풀려|풀렸|풀리)|힘을?못|감각이{_GAP}{0,3}(없|안느|둔|무뎌|이상)"
+                     r"|감각을?못느|감각도없)").replace("{_GAP}", _GAP)
+# 움직임 상실 - 부위 바로 뒤(조사·부사 하나까지)만. 사이에 다른 주어가 끼면 아니다(P-1 "왼손 마우스가 말을 안 들어요").
+_STROKE_CTRL = (r"(?:다리|발)?(?:이|가|은|는|도|을|를|만|까지|이랑|랑|하고|에)?(?:좀|잘|전혀|하나도|도통|영|통|자꾸|갑자기|금방|방금|축)?"
+                r"(말을?안들|말을?안듣|말을?듣지않|말을?안따|안움직|움직이지않|움직이질않|못움직|안올라|못올리|못올려|못들겠|못들어|못쓰|못써"
+                r"|늘어졌|늘어져|늘어지|처졌|처져|처지)")
+# S-1: 앞 간격은 게으르게 - 탐욕적이면 "오른·왼·한쪽"을 간격이 먹어 방향 판정이 늘 거짓이 됐다.
 _STROKE_HAND = re.compile(rf"({_STROKE_ONSET.pattern}){_GAP}{{0,12}}?(?P<limb>{_STROKE_LIMB}){_GAP}{{0,6}}?{_STROKE_LIMB_LOSS}")
 # S-3 어순: 부위가 시작 낱말보다 앞("왼팔에 힘이 갑자기 빠졌어요"·"왼팔이 갑자기 힘이 없어요").
 _STROKE_HAND_REV = re.compile(
     rf"(?P<limb>{_STROKE_LIMB}){_GAP}{{0,6}}?(힘|감각)(이|도)?{_GAP}{{0,3}}?({_STROKE_STRONG_ONSET.pattern}){_GAP}{{0,4}}?"
     r"(빠지|빠져|빠졌|없|안들|안느|둔|무뎌|이상)"
     rf"|(?P<limb2>{_STROKE_LIMB}){_GAP}{{0,4}}?({_STROKE_STRONG_ONSET.pattern}){_GAP}{{0,6}}?{_STROKE_LIMB_LOSS}")
-# 문장 앞에 시작 낱말이 없을 때(앞 문장에 "갑자기"가 있었던 둘째 문장) - 방향 있는 손·팔만(A31 "…갑자기 리모컨을 떨어뜨렸어요. 왼손이 말을 안 들어요").
+# 시작 낱말이 부위 앞에 붙지 않은 꼴 - 문장 안 어디든·앞뒤 문장에 시작 낱말이 있을 때(_hand_hit).
 _STROKE_HAND_BARE = re.compile(rf"(?P<limb>{_STROKE_LIMB}){_GAP}{{0,6}}?{_STROKE_LIMB_LOSS}")
-_STROKE_VOICE = re.compile(r"목이쉬|목소리|쉰목|목이잠|감기|긴장|놀라|당황|기가막|어이없|어이가없|황당|화가|화나|감동|벅차|목이메|울컥")
-# S-5 구어 발음·말 이상(시작 낱말이 있을 때): "아까부터 혀가 굳어서 말이 잘 안 돼요"·"말을 이상하게 해요".
+_STROKE_HAND_CTRL = re.compile(rf"(?P<limb>{_STROKE_LIMB}){_STROKE_CTRL}")
+# R-4 어순 "힘이 왼팔에 갑자기 빠졌어요"·"힘이 오른손에 하나도 안 들어가요".
+_STROKE_HAND_INV = re.compile(
+    rf"(힘|감각)(이|도)?{_GAP}{{0,2}}?(?P<limb>{_STROKE_LIMB})(에|이|도)?{_GAP}{{0,4}}?(빠지|빠져|빠졌|없|안들|안느|둔|무뎌|이상|풀려|풀렸)")
+# S-5·R-5 구어 발음·말 이상(시작 낱말이 문장·앞뒤 문장에 있을 때).
 _STROKE_SPEECH = re.compile(
-    rf"({_STROKE_ONSET.pattern}){_GAP}{{0,12}}?(혀가{_GAP}{{0,2}}(굳|꼬|안돌|말려)|말이{_GAP}{{0,3}}(잘)?안(돼|되|나와|나오|나온)"
-    rf"|말을{_GAP}{{0,3}}이상하게|발음이{_GAP}{{0,3}}(이상|새|뭉개|샌)|말이{_GAP}{{0,3}}(이상해|이상하|꼬여|꼬이|새|뭉개|헛나|어둔))")
-# P-1 수용성 실어: "갑자기 제 말을 못 알아들어요".
-_STROKE_RECEPTIVE = re.compile(rf"(갑자기|갑작스){_GAP}{{0,12}}?말(을|도)?{_GAP}{{0,3}}(못알아|알아듣지못|알아듣질못|이해를?못)")
+    rf"혀가{_GAP}{{0,2}}(굳|꼬|안돌|말려|뻣뻣|뻑뻑)|말이{_GAP}{{0,3}}(잘)?안(돼|되|나와|나오|나온)"
+    rf"|말을{_GAP}{{0,3}}이상하게|발음이{_GAP}{{0,3}}(이상|새|뭉개|샌|꼬|(똑바로|제대로|잘)?안(돼|되))"
+    rf"|말이{_GAP}{{0,3}}(이상해|이상하|꼬여|꼬이|꼬부라|꼬불|새|뭉개|헛나|어둔)|말(을|이|도)?{_GAP}{{0,3}}(더듬|버벅|어버버)")
+# P-1·R-5 수용성 실어: "갑자기·방금 제 말을 못 알아들어요". 아이·동물이 주어면 아니다(P-5).
+_STROKE_RECEPTIVE = re.compile(rf"({_STROKE_ONSET.pattern}){_GAP}{{0,12}}?말(을|도)?{_GAP}{{0,3}}(못알아|알아듣지못|알아듣질못|이해를?못)")
+# 균형(사용자 결정 2026-12-02 범위 추가): "갑자기 어지럽고 똑바로 못 걷겠어요"·"몸이 한쪽으로 쏠려요" - 시작 낱말이 있을 때만.
+_STROKE_BALANCE = re.compile(
+    rf"(똑바로|제대로|바로)(못|안)걷|똑바로걷(지|질)?(를|을)?못|걸음이{_GAP}{{0,3}}(이상|꼬|안걸|비틀|휘청)"
+    rf"|한쪽으로{_GAP}{{0,4}}(쏠|기울|넘어|치우|쓰러)|(중심|균형)(을|이)?{_GAP}{{0,2}}(못|안)(잡|맞)"
+    rf"|어지(럽|러|러워|러운)?{_GAP}{{0,8}}(비틀|휘청)")
 _STROKE_SUDDEN = (
     ("뇌졸중:실어", re.compile(_SUDDEN_APHASIA)),
     ("뇌졸중:한쪽", re.compile(_SUDDEN_ONE_SIDE)),
     ("뇌출혈:두통", re.compile(_SUDDEN_HEADACHE)),
 )
+# 라우터 실패 패턴·응급 키워드 중 뇌졸중 갈래 - 걱정·가정·정보·뻔(신호 주변)을 stroke_signals와 같게 본다(한 경로만 응급 없애기).
+_STROKE_FALLBACK_NAMES = ("뇌졸중:입", "뇌졸중:말", "뇌졸중:한쪽", "뇌졸중:실어", "뇌출혈:두통")
+_STROKE_KEYWORDS = ("말이어눌", "말이안나", "발음이이상", "발음이꼬", "발음이자꾸꼬", "혀가꼬", "말이자꾸꼬", "한쪽팔", "한쪽다리",
+                    "한쪽이마비", "한쪽얼굴", "얼굴이한쪽", "입이돌아", "팔다리에힘이", "갑자기앞이안보")
+_STROKE_SPEECH_KEYWORDS = ("말이어눌", "말이안나", "발음이이상", "발음이꼬", "발음이자꾸꼬", "혀가꼬", "말이자꾸꼬")
+
+
+def _near(pattern: re.Pattern[str], seg: str, start: int, end: int, before: int = _CTX_BEFORE, after: int = _CTX_AFTER) -> bool:
+    """신호(start~end) 주변 창에 pattern이 있는가. 문장 전체가 아니라 신호 가까이만 본다."""
+    return bool(pattern.search(seg, max(0, start - before), min(len(seg), end + after)))
+
+
+def _stroke_kept_span(seg: str, start: int, end: int) -> bool:
+    """신호 바로 뒤가 걱정·가정("~할까 봐"·"~면 어떻게 해야 하나요")·"~할 뻔"이 아니고, 신호 주변이 정보 질문이 아닌가.
+    세 층(stroke_signals·라우터 실패 패턴·응급 키워드)이 같은 기준을 쓴다."""
+    after = seg[end:end + 12]
+    if _WORRY_AFTER.search(after) or _ALMOST_AFTER.search(after):
+        return False
+    if _STROKE_IF_AFTER.search(after) and _STROKE_ASK.search(seg, end, end + 25) and not _STROKE_NOW.search(seg):
+        return False
+    return not _near(_STROKE_INFO, seg, start, end, 10, 10)
 
 
 def _stroke_kept(seg: str, m: re.Match) -> bool:
-    """걱정·가정("~할까 봐")·"~할 뻔"이 바로 뒤에 붙지 않은 신호인가."""
-    after = seg[m.end():]
-    return not (_WORRY_AFTER.search(after) or _ALMOST_AFTER.search(after))
+    return _stroke_kept_span(seg, m.start(), m.end())
+
+
+def _emotion_before(seg: str, start: int, end: int | None = None) -> bool:
+    """말 이상 앞(또는 "갑자기 … 말이 안 나와" 일치 안쪽)에 감정 낱말이 있는가 - "갑자기 기가 막혀서 말이 안 나오네요"."""
+    return bool(_STROKE_EMOTION.search(seg, max(0, start - _CTX_BEFORE), start if end is None else end))
 
 
 def _palsy_hit(seg: str) -> bool:
-    if _STROKE_ANESTHESIA.search(seg) or _PALSY_INFO.search(seg):
-        return False
     strong = bool(_STROKE_STRONG_ONSET.search(seg))
-    if _STROKE_CHRONIC.search(seg) and not strong:
-        return False
-    posture = bool(_STROKE_POSTURE.search(seg))
     onset = bool(_STROKE_ONSET.search(seg))
     for m in _PALSY.finditer(seg):
-        after = seg[m.end():]
-        if _PALSY_NOT.search(after) or not _stroke_kept(seg, m):
+        after = seg[m.end():m.end() + 12]
+        if _PALSY_NOT.search(after) or not _stroke_kept(seg, m) or _near(_STROKE_ANESTHESIA, seg, m.start(), m.end()):
             continue
-        if _STROKE_SIDE.search(seg[max(0, m.start() - 12):m.end() + 6]):
+        if _near(_STROKE_CHRONIC, seg, m.start(), m.end(), 20, 12) and not strong:
+            continue
+        if _STROKE_SIDE.search(seg, max(0, m.start() - 12), m.end() + 6):
             return True
+        # R-6(사용자 결정 2026-12-02): "갑자기·방금"은 자세·활동 문맥보다 우선 - "컵 들고 있다가 갑자기 왼팔이 마비됐어요".
+        posture = _near(_STROKE_POSTURE, seg, m.start(), m.end(), 20, 6) and not strong
         if not posture and (onset or _PALSY_ONSET_VERB.search(after)):
             return True
     return False
 
 
-def _face_droop_hit(seg: str) -> bool:
-    if _STROKE_ANESTHESIA.search(seg) or _FACE_AGING.search(seg):
+def _face_droop_hit(seg: str, ctx_onset: bool = False) -> bool:
+    if not (_STROKE_ONSET.search(seg) or re.search(_STROKE_LR, seg) or ctx_onset):
         return False
     strong = bool(_STROKE_STRONG_ONSET.search(seg))
-    if _STROKE_CHRONIC.search(seg) and not strong:
+    for m in _FACE_DROOP.finditer(seg):
+        if _near(_STROKE_ANESTHESIA, seg, m.start(), m.end()):
+            continue
+        if (_near(_FACE_AGING, seg, m.start(), m.end()) or _near(_STROKE_CHRONIC, seg, m.start(), m.end(), 20, 12)) and not strong:
+            continue
+        if _stroke_kept(seg, m):
+            return True
+    return False
+
+
+def _face_numb_hit(seg: str, ctx_onset: bool = False) -> bool:
+    if not (_STROKE_ONSET.search(seg) or ctx_onset):
         return False
-    if not (_STROKE_ONSET.search(seg) or re.search(_STROKE_LR, seg)):
-        return False
-    return any(_stroke_kept(seg, m) for m in _FACE_DROOP.finditer(seg))
+    return any(not _near(_STROKE_ANESTHESIA, seg, m.start(), m.end()) and _stroke_kept(seg, m) for m in _FACE_NUMB.finditer(seg))
 
 
 _STROKE_SIDED = re.compile(rf"{_STROKE_LR}|오른|왼")
 
 
-def _hand_hit(seg: str, prev_onset: bool = False) -> bool:
-    """손·팔 힘·감각 상실. 방향(한쪽·오른·왼)은 일치 구간 전체에서 본다(S-1). 자세 문맥은 방향 없는 것만 지운다(저림은 문맥 아님, S-2)."""
-    posture = bool(_HAND_POSTURE.search(seg))
+def _hand_hit(seg: str, ctx_onset: bool = False) -> bool:
+    """손·팔(다리) 힘·감각·움직임 상실. 방향(한쪽·오른·왼)은 일치 구간에서 본다(S-1). 자세 문맥(신호 주변)은 방향 없는 것만 지우고,
+    "갑자기·방금"이 있으면 지우지 않는다(R-6). 저림은 문맥 아님(S-2). 시작 낱말이 부위 앞에 붙지 않았으면(뒤에 오거나 앞뒤 문장, R-4)
+    방향이 있거나 같은 문장에 시작 낱말이 있어야 한다."""
+    strong = bool(_STROKE_STRONG_ONSET.search(seg))
+
+    def ok(m: re.Match, sided: bool, ctrl: bool) -> bool:
+        if not sided and not strong and _near(_HAND_POSTURE, seg, m.start(), m.end(), 20, 6):
+            return False
+        if ctrl and not sided and _near(_HAND_PAIN, seg, m.start(), m.end()):
+            return False
+        return _stroke_kept(seg, m)
+
     for pattern in (_STROKE_HAND, _STROKE_HAND_REV):
         for m in pattern.finditer(seg):
-            if (_STROKE_SIDED.search(m.group(0)) or not posture) and _stroke_kept(seg, m):
+            if ok(m, bool(_STROKE_SIDED.search(m.group(0))), False):
                 return True
-    if prev_onset:
-        return any(_STROKE_SIDED.search(m.group(0)) and _stroke_kept(seg, m) for m in _STROKE_HAND_BARE.finditer(seg))
+    seg_onset = bool(_STROKE_ONSET.search(seg))
+    if not (seg_onset or ctx_onset):
+        return False
+    for pattern, ctrl in ((_STROKE_HAND_BARE, False), (_STROKE_HAND_INV, False), (_STROKE_HAND_CTRL, True)):
+        for m in pattern.finditer(seg):
+            sided = bool(_STROKE_SIDED.search(m.group("limb")))
+            if (sided or seg_onset) and ok(m, sided, ctrl):
+                return True
     return False
 
 
-def _stroke_out_of_scope(seg: str) -> bool:
-    """매체 속 이야기·지난 일(O-2, 사용자 결정 "매체+지난 일만")."""
-    if _STROKE_MEDIA.search(seg):
-        return True
-    return bool(_STROKE_PAST_TIME.search(seg) and _STROKE_PAST_FORM.search(seg) and not _STROKE_NOW.search(seg))
+def _speech_hit(seg: str, ctx_onset: bool = False) -> bool:
+    if not (_STROKE_ONSET.search(seg) or ctx_onset):
+        return False
+    for m in _STROKE_SPEECH.finditer(seg):
+        if _near(_STROKE_VOICE, seg, m.start(), m.end()) or _near(_STROKE_ANESTHESIA, seg, m.start(), m.end(), 25, 8):  # P-4 치과·마취
+            continue
+        if not _emotion_before(seg, m.start()) and _stroke_kept(seg, m):
+            return True
+    return False
+
+
+def _receptive_hit(seg: str) -> bool:
+    return any(not _STROKE_NOT_PERSON.search(seg, max(0, m.start() - _CTX_BEFORE), m.end()) and _stroke_kept(seg, m)
+               for m in _STROKE_RECEPTIVE.finditer(seg))
+
+
+def _balance_hit(seg: str, ctx_onset: bool = False) -> bool:
+    if not (_STROKE_ONSET.search(seg) or ctx_onset):
+        return False
+    return any(not _near(_HAND_PAIN, seg, m.start(), m.end()) and _stroke_kept(seg, m) for m in _STROKE_BALANCE.finditer(seg))
+
+
+def _vision_hit(seg: str) -> bool:
+    return any(not _near(_STROKE_GLASSES, seg, m.start(), m.end(), 20, 10) and _stroke_kept(seg, m) for m in _STROKE_VISION.finditer(seg))
 
 
 def stroke_signals(text: str) -> list[str]:
-    """뇌졸중 의심 신호(이름 목록). emergency_signals가 더하므로 라우터 성공·실패 모든 경로에서 응급이다(위 설명)."""
+    """뇌졸중 의심 신호(이름 목록). emergency_signals가 더하므로 라우터 성공·실패 모든 경로에서 응급이다(위 설명).
+    시작 낱말은 같은 문장과 앞 2문장·뒤 1문장에서 본다(R-4 "갑자기 이상해요. 말이 꼬여요"·"왼팔에 힘이 없어요. 갑자기 이래요")."""
     hits: list[str] = []
-    prev_onset = False
-    for seg in _STROKE_SEGMENT.split(_plain(text)):
-        if not seg:
-            continue
-        seg_prev_onset, prev_onset = prev_onset, bool(_STROKE_STRONG_ONSET.search(seg))
-        if _stroke_out_of_scope(seg):
-            continue
-        voice = bool(_STROKE_VOICE.search(seg))
-        if not voice and any(_stroke_kept(seg, m) for m in _STROKE_SPEECH.finditer(seg)):
+    segs = [seg for seg in _STROKE_SEGMENT.split(_plain(text)) if seg]
+    onsets = [bool(_STROKE_ONSET.search(seg)) for seg in segs]
+    for i, seg in enumerate(segs):
+        ctx_onset = any(onsets[j] for j in (i - 2, i - 1, i + 1) if 0 <= j < len(segs))
+        if _speech_hit(seg, ctx_onset):
             hits.append("뇌졸중:말")
-        if any(_stroke_kept(seg, m) for m in _STROKE_RECEPTIVE.finditer(seg)):
+        if _receptive_hit(seg):
             hits.append("뇌졸중:실어")
         if _palsy_hit(seg):
             hits.append("뇌졸중:마비")
-        if _face_droop_hit(seg):
+        if _face_droop_hit(seg, ctx_onset) or _face_numb_hit(seg, ctx_onset):
             hits.append("뇌졸중:얼굴처짐")
-        if not _STROKE_GLASSES.search(seg) and any(_stroke_kept(seg, m) for m in _STROKE_VISION.finditer(seg)):
+        if _vision_hit(seg):
             hits.append("뇌졸중:시야")
         if any(_stroke_kept(seg, m) for m in _STROKE_DOUBLE.finditer(seg)):
             hits.append("뇌졸중:겹쳐보임")
-        if _hand_hit(seg, seg_prev_onset):
+        if _hand_hit(seg, ctx_onset):
             hits.append("뇌졸중:손팔")
+        if _balance_hit(seg, ctx_onset):
+            hits.append("뇌졸중:균형")
         for name, pattern in _STROKE_SUDDEN:
-            if name == "뇌졸중:실어" and voice:
-                continue
-            if any(_stroke_kept(seg, m) for m in pattern.finditer(seg)):
-                hits.append(name)
+            for m in pattern.finditer(seg):
+                if name == "뇌졸중:실어" and (_near(_STROKE_VOICE, seg, m.start(), m.end()) or _emotion_before(seg, m.start(), m.end())):
+                    continue
+                if _stroke_kept(seg, m):
+                    hits.append(name)
+                    break
     return list(dict.fromkeys(hits))
+
+
+def _stroke_text_kept(c: str, start: int, end: int, speech: bool = False) -> bool:
+    """키워드·라우터 실패 패턴(공백 뺀 문장 전체에 건 일치)에 stroke_signals와 같은 주변 창 기준을 건다."""
+    if speech and (_near(_STROKE_VOICE, c, start, end) or _emotion_before(c, start, end)):
+        return False
+    return _stroke_kept_span(c, start, end)
 
 # ---- 과다 복용을 수량·"한꺼번에"·최대 초과·중복으로 말한 꼴(2026-11-28 전체 점검 H-1) ----------------------------------------
 # "수면제 5알 먹었는데 괜찮나요?"는 키워드 "약을많이먹·약을한꺼번에·과다복용"에 걸리지 않아 상담으로 남았고, 약 질문 119 빼기가
@@ -632,7 +743,9 @@ class _ChestStrokeActionSignal:
         self.pattern = pattern
 
     def search(self, text: str) -> bool:
-        return bool(self.pattern.search(text)) or bool(stroke_signals(text))
+        # 라우터 실패 패턴의 뇌졸중 갈래만으로 응급이 된 턴에도 119 구급차·운전 금지 줄(2026-12-02 #375 점검 O-2).
+        return (bool(self.pattern.search(text)) or bool(stroke_signals(text))
+                or any(name in _STROKE_FALLBACK_NAMES for name in fallback_emergency_signals(text)))
 
 
 def emergency_signals(text: str) -> list[str]:
@@ -644,6 +757,9 @@ def emergency_signals(text: str) -> list[str]:
             hits.remove(keyword)
     if "목에걸려" in hits and _PILL_FORM.search(c) and not _AIRWAY_DISTRESS.search(c) and not _CHOKING_FOOD.search(c):
         hits.remove("목에걸려")
+    # 뇌졸중 키워드도 stroke_signals와 같은 기준(걱정·가정·정보·뻔, 말 키워드는 앞 감정·목) - 한 경로만 응급 없애기(2026-12-02).
+    hits = [k for k in hits if k not in _STROKE_KEYWORDS or any(
+        _stroke_text_kept(c, m.start(), m.end(), k in _STROKE_SPEECH_KEYWORDS) for m in re.finditer(re.escape(k), c))]
     hits += stroke_signals(text)  # 마비·얼굴 처짐·한쪽 눈·손팔 힘·"갑자기" 갈래(2026-12-01) - 과다 복용 판정과 따로
     if not any(k in hits for k in _OVERDOSE_KEYWORDS):
         hits += overdose_signals(text)  # 수량·한꺼번에·최대 초과·위험 약 중복(H-1) - 기존 키워드 목록은 그대로
@@ -656,8 +772,11 @@ def fallback_emergency_signals(text: str) -> list[str]:
     라우터 성공 턴에서도 고정 안내를 거르는 데 쓴다(2026-11-23 #340 점검 P-5 정정): is_off_topic_question·
     is_department_info_question이 이 신호가 있으면 고정 안내를 내지 않고 상담으로 보낸다. 이 경우 119가 강제되지는 않는다."""
     c = _plain(text)
+    # 뇌졸중 갈래는 걱정·가정·정보·뻔(신호 주변)이면 뺀다 - 모든 경로의 stroke_signals와 같은 기준(2026-12-02).
     hits = [name for name, pattern in EMERGENCY_PATTERNS
-            if any(not _ALMOST_AFTER.search(c[m.end():]) for m in pattern.finditer(c))]
+            if any(not _ALMOST_AFTER.search(c[m.end():])
+                   and (name not in _STROKE_FALLBACK_NAMES or _stroke_text_kept(c, m.start(), m.end(), name in ("뇌졸중:말", "뇌졸중:실어")))
+                   for m in pattern.finditer(c))]
     if _LOW_GLUCOSE_SYMPTOM.search(c) and any(int(m.group(2)) < 70 for m in _LOW_GLUCOSE.finditer(c)):
         hits.append("저혈당:수치")
     choke = [k for k in _CHOKE_FORMS[1:] if k in c]
@@ -935,7 +1054,7 @@ MEDICAL_KEYWORDS = (
 # 목(목구멍·목 통증) 낱말 - 손목·발목의 "목"은 아니다(2026-12-01 AI #371 후속: "손목이 아파요"에 기침 경고·이비인후과가 붙었다).
 # 진료과(SYMPTOM_DEPARTMENTS)·기침 경고(medical_llm_service cough_red_flag)·증상 명사가 이 한 조각을 쓴다. 목발("목발이")은 원래 걸리지 않는다.
 # 2026-12-01 #372 점검 O-5: 팔목, 띄어 쓴 "손 목·발 목"(진료과는 공백 있는 원문으로 본다)도 아니다.
-NECK = r"(?<![손발팔])(?<![손발팔] )목"
+NECK = r"(?<![손발팔뒷])(?<![손발팔뒷] )목"  # 2026-12-02: 뒷목은 목구멍이 아니다(정형외과, 기침·목 통증 고정 문장도 아님)
 FOLLOWUP_SYMPTOM_NOUN = re.compile(
     rf"기침|열|두통|머리|어지|배|속|구토|토할|설사|허리|무릎|어깨|관절|눈|귀|코|{NECK}|피부|저리|저려|소변|변비|가슴|숨|콧물|피곤|잠|이가|이빨|손|발|다리|팔"
 )
@@ -1097,6 +1216,8 @@ def has_reservation_word(text: str) -> bool:
 SYMPTOM_DEPARTMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"머리가|머리 ?(아프|아파|아플|통증|띵)|두통|어지러|어지럼|어지럽"), "신경과"),
     (re.compile(r"눈이|눈알|눈꺼풀|눈 ?(아프|아파|따가|가려|침침|충혈)|충혈|시력"), "안과"),
+    # 뒷목·목덜미 뻐근함은 근육·자세 문제(2026-12-02 사용자 결정) - 이비인후과(목이 아파요·목감기) 앞에서 정형외과로.
+    (re.compile(r"뒷 ?목|목 ?덜미|뒷 ?덜미|목 ?뒤|목(이|가)? ?(뻐근|결려|결리|뻣뻣|당겨|당기)|목에 ?담|담이 ?걸"), "정형외과"),
     (re.compile(rf"귀가|귀에|귓|코가|코피|콧|코 ?막|{NECK}이|{NECK}구멍|{NECK} ?(아프|아파|따가|부었|붓)|{NECK}감기|{NECK}소리|편도"), "이비인후과"),
     (re.compile(r"피부|두드러기|가려[워운우움]|가렵"), "피부과"),
     (re.compile(r"허리가|허리 ?(아프|아파|아플|통증|삐)|무릎|관절|어깨|뼈|삐었|삐끗|손 ?목|발 ?목|팔목"), "정형외과"),
@@ -1109,7 +1230,15 @@ SYMPTOM_DEPARTMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
 FEVER = re.compile(r"열(이|도|은|나|까지|감)|발열|미열|고열")
 
 
+# 양쪽 다리·발목·발이 붓는 것은 심장·콩팥·약 부작용을 먼저 보는 내과(2026-12-02 사용자 결정). 한쪽 발목 삠·부음은 정형외과 그대로.
+BILATERAL_SWELLING = re.compile(
+    r"(양쪽|양|두|두쪽)(다리|발목|발등|발|종아리)[가-힣]{0,6}?(붓|부어|부었|부은|퉁퉁|붓기|부종|땡땡)"
+    r"|(다리|발목|발등|발|종아리)(가|이|도)?(양쪽|둘다|두쪽|모두)[가-힣]{0,4}?(붓|부어|부었|부은|퉁퉁|땡땡)")
+
+
 def symptom_department(text: str) -> str | None:
+    if BILATERAL_SWELLING.search(compact(text or "")):
+        return "내과"
     for pattern, department in SYMPTOM_DEPARTMENTS:
         if pattern.search(text or ""):
             # 열이 함께 있는 어지럼·두통·저림은 내과(2026-10-30 I-2: "어지러워요 / 열도 조금 있어요"에 신경과만 권했다).

@@ -101,11 +101,7 @@ def test_stroke_boundary_emergency_on_both_paths(message) -> None:
 NOT_EMERGENCY = [
     "갑자기 마비가 오는 게 뇌졸중인가요?",  # O-1
     "갑자기 마비가 온다는 게 무슨 뜻이에요?",  # O-1
-    "TV에서 갑자기 마비가 온 사람을 봤어요",  # O-2 매체
-    "드라마 주인공이 갑자기 얼굴 한쪽이 처지더라고요",  # O-2 매체
-    "갑자기 마비가 왔다는 뉴스를 봤어요",  # O-2 매체
-    "친구 아버지가 작년에 갑자기 마비가 와서 돌아가셨대요",  # O-2 지난 일
-    "10년 전에 왼쪽 마비가 왔었어요",  # O-2 지난 일
+    # O-2 매체·지난 일 문장 5개는 2026-12-02 사용자 결정("빼기 규칙 걷어내고 보강")으로 아래 ACCEPTED_OVER로 옮겼다.
     "안면마비 때문에 한의원 다녀요",  # O-3
     "수면마비가 왔어요",  # M03
     "어제 입원했는데 다리 마비가 있어요",  # M04
@@ -117,14 +113,30 @@ NOT_EMERGENCY = [
     "한쪽 마비가 올까 봐 걱정이에요",
     "다행히 마비는 안 왔어요",
     "갑자기 넘어졌는데 팔다리 마비 같은 건 없어요",
-    "갑자기 팔에 힘이 없어서 무거운 짐을 못 들겠어요",
     "갑자기 눈이 안 보이면 어떻게 해요?",
-    "방금 양반다리로 앉았다 일어났더니 다리가 마비된 것 같아요",
-    "방금 손주가 제 팔을 베고 자서 팔에 감각이 없어요",
     "아까 손녀가 갑자기 말을 안 해서 서운했어요",
     "갑자기 안경 없이 보니 눈이 안 보여요",
     "오래전부터 다니는 한의원에서 안면마비 침을 맞아요",
 ]
+
+
+# 2026-12-02 사용자 결정: 매체·지난 일 빼기를 걷어냈다(문장 전체 빼기가 같은 문장의 지금 징후를 지웠다 - #375 점검 R-1~R-3).
+# 이 문장들의 119는 안전한 쪽의 과잉으로 수용하고, 두 경로가 같게 응급인지만 고정한다. R-6("갑자기·방금"이 자세 문맥보다 우선)도 같다.
+ACCEPTED_OVER = [
+    "TV에서 갑자기 마비가 온 사람을 봤어요",
+    "드라마 주인공이 갑자기 얼굴 한쪽이 처지더라고요",
+    "갑자기 마비가 왔다는 뉴스를 봤어요",
+    "친구 아버지가 작년에 갑자기 마비가 와서 돌아가셨대요",
+    "10년 전에 왼쪽 마비가 왔었어요",
+    "갑자기 팔에 힘이 없어서 무거운 짐을 못 들겠어요",
+    "방금 양반다리로 앉았다 일어났더니 다리가 마비된 것 같아요",
+    "방금 손주가 제 팔을 베고 자서 팔에 감각이 없어요",
+]
+
+
+@pytest.mark.parametrize("message", ACCEPTED_OVER)
+def test_accepted_over_is_same_on_both_paths(message) -> None:
+    assert _router_ok(message) and _router_fail(message), message
 
 
 @pytest.mark.parametrize("message", NOT_EMERGENCY)
@@ -154,8 +166,8 @@ def test_emotion_without_keyword_is_not_emergency_on_router_ok_path() -> None:
 
 
 def test_media_word_alone_does_not_block() -> None:
-    # "TV 보다가"는 본인 상황 - 매체 제외는 "TV에서·드라마 주인공·…다는 뉴스" 꼴만.
-    assert not ck._STROKE_MEDIA.search(ck._plain("TV 보다가 갑자기 한쪽 팔에 힘이 빠졌어요"))
+    # "TV 보다가"는 본인 상황 - 매체 제외는 전해 들은 말투·매체 속 인물이 함께일 때만(2026-12-02 #375 점검 R-1, 신호 단위).
+    assert "뇌졸중:손팔" in ck.stroke_signals("TV 보다가 갑자기 한쪽 팔에 힘이 빠졌어요")
 
 
 def test_fainting_prodrome_unchanged() -> None:
@@ -170,7 +182,9 @@ def test_hand_side_is_read_from_whole_match() -> None:
     # S-1 결함 직접 고정: 방향 낱말이 부위에 붙어 있어도 sided 로 읽혀 저림·자세 문맥에 지워지지 않는다.
     assert "뇌졸중:손팔" in ck.stroke_signals("갑자기 오른손이 저리고 힘이 없어요")
     assert "뇌졸중:손팔" in ck.stroke_signals("갑자기 왼팔을 베고나서 힘이 없어요")
-    assert "뇌졸중:손팔" not in ck.stroke_signals("갑자기 팔을 베고나서 힘이 없어요")
+    # 방향 없는 손팔 + 자세 문맥은 시작 낱말이 약할 때만 지운다("갑자기·방금"은 우선 - 2026-12-02 사용자 결정 R-6).
+    assert "뇌졸중:손팔" not in ck.stroke_signals("아까 팔을 베고나서 힘이 없어요")
+    assert "뇌졸중:손팔" in ck.stroke_signals("갑자기 팔을 베고나서 힘이 없어요")
 
 
 # ---- 목 오인식 잔여(O-5) ----------------------------------------------------------------------------------------------
